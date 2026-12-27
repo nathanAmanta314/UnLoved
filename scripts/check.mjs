@@ -29,7 +29,12 @@ try {
 create table auth.users(id uuid primary key,email_confirmed_at timestamptz default now(),deleted_at timestamptz,raw_user_meta_data jsonb);
 create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
 create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
-create table storage.objects(name text,bucket_id text,owner_id text);`);
+create table storage.objects(name text,bucket_id text,owner_id text,created_at timestamptz default now());
+alter table auth.users add column banned_until timestamptz;
+create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('session_id',auth.uid())$$;
+create view auth.sessions as select id, id user_id, null::timestamptz not_after from auth.users;
+create view auth.identities as select id user_id, 'google'::text provider from auth.users;
+create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current_setting('test.method',true),''),'oauth') authentication_method from auth.users;`);
   await db.exec(readFileSync("supabase/001_reboot.sql", "utf8"));
   await db.exec(readFileSync("supabase/002_marketplace_updates.sql", "utf8"));
   await db.exec(readFileSync("supabase/003_stock_and_activity.sql", "utf8"));
@@ -40,11 +45,23 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      "supabase/migrations/20261227015050_marketplace_guards.sql",
+      "utf8",
+    ),
+  );
   const [s, b, a, x] = Array.from({ length: 4 }, () => randomUUID());
   const run = async (str, ...args) => (await db.query(str, args)).rows[0];
-  const api = async (op, data = {}) =>
-    (await run("select public.unloved_v2($1,$2) r", op, JSON.stringify(data)))
-      .r;
+  const api = async (op, data = {}) => {
+    const { r } = await run(
+      "select public.unloved_v2($1,$2) r",
+      op,
+      JSON.stringify(data),
+    );
+    if (r?.error) throw Error(r.error);
+    return r;
+  };
   async function login(i) {
     await db.exec("reset role");
     await run("select set_config('test.uid',$1,false)", i || "");
@@ -55,12 +72,56 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   await db.exec(
     `insert into unloved.members(id,name,role) values('${a}','Owner','owner');insert into storage.objects values('a','unloved-v2','${s}'),('b','unloved-v2','${s}')`,
   );
+  async function verify(i) {
+    await login(i);
+    await api("request_phone");
+    const { me, challenge } = await api("read");
+    await login(a);
+    const payload = { phone: "+" + me.phone, token: challenge.token };
+    await api("verify_phone", payload);
+    await login(i);
+    assert((await api("read")).me.verified_at);
+  }
+  await login(a);
+  await api("settings", {
+    brand: "UnLoved",
+    rate: 15000,
+    promo_phone: "081234567890",
+    bank: "Bank Uji",
+    account_no: "0123456789",
+    beneficiary: "Penerima Uji",
+  });
   await login(s);
   await api("profile", {
     phone: "081234567891",
     area: "Kembaran",
     name: "Seller",
   });
+  await assert.rejects(api("post", {}), /verifikasi/);
+  await run("select set_config('test.method','password',false)");
+  await assert.rejects(api("read"), /Google/);
+  await run("select set_config('test.method','oauth',false)");
+  await api("request_phone");
+  const { challenge } = await api("read");
+  await assert.rejects(api("request_phone"), /1 menit/);
+  await login(a);
+  assert.equal((await api("read")).challenge, null);
+  await assert.rejects(
+    api("verify_phone", { token: challenge.token, phone: "081234567892" }),
+    /pengirim/,
+  );
+  await api("verify_phone", {
+    token: challenge.token,
+    phone: "+6281234567891",
+  });
+  await assert.rejects(
+    api("verify_phone", { token: challenge.token, phone: "081234567891" }),
+    /pengirim/,
+  );
+  await login(s);
+  assert.equal((await api("read")).me.phone, "6281234567891");
+  assert((await api("read")).me.verified_at);
+  await assert.rejects(run("select * from unloved.phone_requests"));
   const item = {
     title: "Tas kulit",
     description: "Kulit asli masih bagus",
@@ -90,6 +151,8 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
     area: "Sokaraja",
     name: "Pembeli",
   });
+  await assert.rejects(api("contact", { id }), /verifikasi/);
+  await verify(b);
   await assert.rejects(api("settings", { rate: 1, brand: "Oo" }));
   const initialContact = await api("contact", { id });
   assert.equal(initialContact.phone, "6281234567891");
@@ -138,7 +201,35 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   await db.exec("reset role");
   await run("insert into storage.objects values('design','unloved-v2',$1)", a);
   await login(a);
-  await api("publish", { id, target: promo.id, image: "design" });
+  const invoice = { id, target: promo.id };
+  await api("issue_invoice", invoice);
+  await assert.rejects(
+    api("publish", {
+      ...invoice,
+      image: "design",
+      received: 43000,
+      transfer_ref: "TEST-001",
+    }),
+  );
+  await login(s);
+  assert.equal((await api("read")).ads[0].account_no, "0123456789");
+  await api("claim_payment", invoice);
+  await assert.rejects(api("cancel_promo", invoice));
+  await login(a);
+  await assert.rejects(
+    api("publish", {
+      ...invoice,
+      image: "design",
+      received: 1,
+      transfer_ref: "TEST-001",
+    }),
+  );
+  await api("publish", {
+    ...invoice,
+    image: "design",
+    received: 43000,
+    transfer_ref: "TEST-001",
+  });
   await assert.rejects(
     api("record_ig", { id, target: promo.id, link: "https://example.org" }),
   );
@@ -151,6 +242,9 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   const guest = await api("read");
   assert.equal(guest.ads[0].image, "design");
   assert(!guest.ads[0].total && !guest.config.promo_phone);
+  assert(!JSON.stringify(guest).includes("0123456789"));
+  assert(!JSON.stringify(guest).includes("TEST001"));
+  assert(!guest.members.some((m) => m.id === b));
   await assert.rejects(api("inbox"));
   await login(a);
 
@@ -260,10 +354,11 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   await login(a);
   await api("approve", { id: legacy, revision: 3 });
   await api("profile", {
-    phone: "081200000003",
+    phone: "081234567890",
     area: "Banyumas",
     name: "Owner",
   });
+  await verify(a);
   const codeA = (await api("contact", { id: legacy })).code.slice(0, 8);
   await login(b);
   const codeB = (await api("contact", { id: legacy })).code.slice(0, 8);
@@ -295,9 +390,22 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   await api("edit", { ...listing, stock: 3 });
   await api("promote", { id: legacy, days: 1, design: false });
   await login(a);
-  await api("publish", {
+  const secondBill = {
     id: legacy,
     target: (await api("read")).ads.find((d) => d.post === legacy).id,
+  };
+  await api("issue_invoice", secondBill);
+  await login(s);
+  await api("claim_payment", secondBill);
+  await login(a);
+  await assert.rejects(
+    api("publish", { ...secondBill, received: 16000, transfer_ref: "test001" }),
+    /sudah digunakan/,
+  );
+  await api("publish", {
+    ...secondBill,
+    received: 16000,
+    transfer_ref: "TEST-002",
   });
   await login(s);
   await assert.rejects(
@@ -416,7 +524,38 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   );
   const dis = (await api("post", { ...item, title: "Tas akhir", stock: 2 })).id;
   await login(b);
+  // A fresh time window. An expired code may only be replaced by the buyer.
+  await db.exec("reset role");
+  await run("update unloved.events set happened=now()-interval '2 days'");
+  await login(b);
+  const expiredCode = (await api("contact", { id: dis })).code.slice(0, 8);
+  await db.exec("reset role");
+  await run(
+    "update unloved.contacts set valid_until=now()-interval '1 second' where post=$1",
+    dis,
+  );
+  await login(s);
+  await assert.rejects(
+    api("sold", { id: dis, code: expiredCode }),
+    /kedaluwarsa/,
+  );
+  await login(b);
   const newCode = (await api("contact", { id: dis })).code.slice(0, 8);
+  assert.notEqual(expiredCode, newCode);
+  await api("contact", { id: dis });
+  await assert.rejects(api("contact", { id: dis }), /Batas chat/);
+  await login(s);
+  for (let n = 0; n < 5; n++)
+    await assert.rejects(
+      api("sold", { id: dis, code: "invalid" }),
+      /kode kontak/,
+    );
+  await assert.rejects(api("sold", { id: dis, code: newCode }), /10 menit/);
+  await db.exec("reset role");
+  await run(
+    "update unloved.events set happened=now()-interval '11 minutes' where action='wrong_code'",
+  );
+  await login(b);
   await api("report", { id: dis, reason: "Nomor mencurigakan" });
   await login(s);
   await assert.rejects(api("sold", { id: dis, code: newCode, external: true }));
@@ -434,14 +573,77 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   assert.match(report[0].reason, /menyangkal/);
   await login(a);
   assert((await api("read")).flags.some((f) => f.ticket === report[0].ticket));
+  await login(b);
+  await assert.rejects(
+    api("profile", {
+      name: "Pembeli",
+      area: "Banyumas",
+      phone: "+62081234567892",
+    }),
+    /nomor/,
+  );
+  await assert.rejects(
+    api("profile", { name: "Pembeli", area: "Banyumas", phone: "081234567" }),
+    /nomor/,
+  );
+  await assert.rejects(
+    api("profile", {
+      name: "Admin UnLoved",
+      area: "Banyumas",
+      phone: "081234567892",
+    }),
+    /nama/,
+  );
+  await api("profile", {
+    name: "Pembeli",
+    area: "Banyumas",
+    phone: "+62 812-3456-7891",
+  });
+  assert.equal((await api("read")).me.verified_at, null);
+  await db.exec("reset role");
+  await run(
+    "update unloved.events set happened=now()-interval '2 days' where actor=$1",
+    b,
+  );
+  await login(b);
+  await api("request_phone");
+  const duplicate = (await api("read")).challenge;
+  await login(a);
+  await assert.rejects(
+    api("verify_phone", { phone: "081234567891", token: duplicate.token }),
+    /sudah dipakai/,
+  );
+  await db.exec("reset role");
+  await run(
+    "update unloved.phone_requests set expires=now()-interval '1 second' where member=$1",
+    b,
+  );
+  await login(a);
+  await assert.rejects(
+    api("verify_phone", { phone: "081234567891", token: duplicate.token }),
+    /pengirim/,
+  );
+  await login(b);
+  assert.equal((await api("read")).challenge, null);
+  assert.equal((await run("select unloved.can_upload() ok")).ok, false);
+  await login(s);
+  assert.equal((await run("select unloved.can_upload() ok")).ok, true);
+  await db.exec("reset role");
+  await run(
+    "insert into storage.objects(name,owner_id,bucket_id) select $1::text||'/'||n||'.webp',$1,'unloved-v2' from generate_series(1,36) as n",
+    s,
+  );
+  await login(s);
+  assert.equal((await run("select unloved.can_upload() ok")).ok, false);
+  await login(a);
   await api("suspend", { target: b });
   await login(b);
   await assert.rejects(api("read"));
   console.log(
-    "OK: permissions, moderation, contacts, flags, stock, reviews, promos, favorites, inbox, wanted, expiry and renewal",
+    "OK: Google sessions, verification, quotas, payments, permissions, moderation, contacts, flags, stock, reviews, promos, favorites, inbox, wanted, expiry and renewal",
   );
 } catch (e) {
-  console.error(e.message, e.where, e.position);
+  console.error(e.stack, e.where, e.position);
   process.exitCode = 1;
 } finally {
   await db.close();

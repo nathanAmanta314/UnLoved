@@ -34,8 +34,15 @@ Untuk proyek Supabase kosong, jalankan berkas berikut sekali dan secara beruruta
 3. [003_stock_and_activity.sql](supabase/003_stock_and_activity.sql)
 4. [004_workflows.sql](supabase/004_workflows.sql)
 5. [20261226005619_marketplace_receipts.sql](supabase/migrations/20261226005619_marketplace_receipts.sql)
+6. [20261227015050_marketplace_guards.sql](supabase/migrations/20261227015050_marketplace_guards.sql)
 
 Migrasi menyiapkan skema `unloved`, RPC `public.unloved_v2` dan bucket `unloved-v2`. Akun pengguna, iklan dan data transaksi dari instalasi lain tidak ikut disalin. Setelah login pertama, pengelola database dapat memberikan peran `owner` pada akun sendiri di `unloved.members` setelah mencocokkan UUID dengan Supabase Auth.
+
+### Setelah migrasi keamanan
+
+Masuk ulang sebagai Owner melalui Google. Atur WhatsApp layanan dan rekening banner di **Admin → Pengaturan**. Lihat [petunjuk verifikasi](PANDUAN.md#verifikasi-whatsapp). Nomor lama tidak dianggap terverifikasi secara otomatis. Katalog tetap dapat dibuka. Chat membutuhkan nomor terverifikasi untuk kedua pihak.
+
+RPC memeriksa sesi OAuth aktif dan identitas Google. Pertahankan Google sebagai satu-satunya penyedia OAuth untuk aplikasi ini. Jika menambah penyedia lain atau mengubah skema Supabase Auth, tinjau kembali fungsi `unloved.google_session()` dan uji akun Owner. Sesi email dan kata sandi tidak dapat digunakan untuk akses anggota UnLoved. Pengaturan penyedia Auth berlaku untuk seluruh proyek Supabase.
 
 ### Server lokal
 
@@ -64,15 +71,15 @@ Buka [panduan aktivasi lokal](http://127.0.0.1:3000/aktivasi-google) untuk menya
 Jalankan npm.cmd test, npm.cmd run lint dan npm.cmd run build. Uji database lokal memakai PGlite dan tabel Auth/Storage tiruan. Pengujian lokal tidak mengubah database terhubung.
 
 1. Tamu dapat melihat iklan dan filter. Klik chat meminta login. Kontak penjual uji membuka pemilih penerima di WhatsApp. Gunakan hanya kontak yang Anda pilih sendiri. Tidak ada pengiriman otomatis.
-2. Pembeli membuka Transaksi → Pembelian untuk melihat kode kontak. Penjual memasukkan kode yang sama di Iklan saya setelah serah terima, lalu menyalin undangan yang berlaku tujuh hari.
+2. Pembeli membuka Transaksi → Pembelian untuk melihat kode kontak yang berlaku tujuh hari. Penjual memasukkan kode yang sama di Iklan saya setelah serah terima, lalu menyalin undangan yang berlaku tujuh hari.
 3. Hanya akun yang dipilih dapat mengonfirmasi. Ulasan opsional, maksimal satu. Laporan masuk antrean admin.
-4. Penjual baru menambahkan nomor dan kecamatan, kemudian mengunggah 2–6 foto untuk satu iklan jual atau mengisi Dicari. Admin memeriksa pengajuan pertama. Draf teks disimpan per akun pada perangkat itu saja.
+4. Penjual baru menambahkan nomor dan kecamatan, memverifikasi WhatsApp, kemudian mengunggah 2–6 foto untuk satu iklan jual atau mengisi Dicari. Admin memeriksa pengajuan pertama. Draf teks disimpan per akun pada perangkat itu saja.
 5. Admin meninjau promosi dan menyetujui setelah memeriksa dana secara manual. Banner memakai foto sampul, materi penjual atau hasil desain admin. Status terjual mengakhiri penayangan.
 
 ## Sebelum dibuka untuk umum
 
 - Aktifkan dan uji Google, URL produksi, upload foto nyata, moderasi, konfirmasi lintas perangkat, pemulihan akun, dan pencadangan. Pisahkan atau bersihkan akun dan iklan uji dengan persetujuan pemilik.
-- URL foto bersifat publik termasuk saat moderasi. Tidak ada verifikasi kepemilikan nomor. Batasi unggahan mentah, bersihkan file yatim, audit pembatasan dan siapkan penanganan keberatan. Jangan mengunggah informasi sensitif.
+- URL foto bersifat publik termasuk saat moderasi. Browser mengonversi foto ke WebP. Storage membatasi akses, jenis, ukuran dan kuota 36 gambar per 24 jam. Untuk validasi isi independen, tambahkan dekoder di server sebelum publikasi. Sebelum rilis, bersihkan file yatim, audit pembatasan dan siapkan penanganan keberatan. Jangan mengunggah informasi sensitif.
 - Halaman memakai navigasi hash dan satu pembacaan data dengan batas 1.000 iklan. Sebelum memperbesar skala, siapkan pagination, halaman detail SEO dan pembacaan per fitur. Halaman Aktivitas, Iklan saya, Mengikuti dan Admin diperbarui setiap 30 detik selama tab terlihat.
 - Pembayaran dan pengecekan dana dilakukan di luar aplikasi. Admin mencocokkan pembayaran dan menerbitkan konten Instagram secara manual. Tidak ada integrasi QRIS otomatis. Proses blokir akun masih berupa penangguhan. Belum ada penghapusan akun mandiri.
 - Deployment publik, domain, dan hosting belum diubah. Pantau kuota foto, bandwidth dan biaya layanan sebelum memperluas penggunaan.
@@ -88,9 +95,9 @@ Migrasi 004 sudah aktif di Supabase UnLoved. Jangan ulangi migrasi pada proyek i
 
 - [Favorit](http://127.0.0.1:3000/#favorit) disimpan per akun setelah masuk. Favorit tamu tetap di browser. Penanda lama di browser tidak dipindahkan otomatis ke akun mana pun.
 - [Notifikasi](http://127.0.0.1:3000/#notifikasi) memuat 50 pemberitahuan terakhir sejak pembaruan. Buka pemberitahuan atau klik Tandai semua dibaca. Notifikasi hanya di situs. Tab aktif memeriksa pembaruan setiap 30–60 detik. Pengingat masa tayang tersedia di Aktivitas.
-- Buka [Pengaturan Owner](http://127.0.0.1:3000/#admin/pengaturan). Isi nomor WhatsApp operasional khusus promosi, tarif per hari dan biaya desain. Nomor ini terlihat oleh pengguna yang masuk. Paket Instagram tersedia jika tarif tambahannya di atas 0. Nomor admin dibiarkan kosong sampai Owner memasukkannya.
-- Di [Iklan saya](http://127.0.0.1:3000/#milik), pilih Promosikan di banner pada barang aktif. Pilih durasi 1, 3 atau 7 hari. Periksa total, lalu ajukan. Koordinasikan ketersediaan slot dan pembayaran dengan admin menggunakan kode promosi. Pengajuan yang belum diproses bisa dibatalkan. Konfirmasikan pembayaran yang sudah dilakukan ke admin sebelum membatalkan.
-- Di [Promosi](http://127.0.0.1:3000/#admin/promosi), periksa materi dan dana. Jika penjual memilih jasa desain, unggah hasil desain saat menayangkan. Pengelola tidak dapat menyetujui promosi sendiri. Satu slot dapat tayang pada satu waktu. Untuk Instagram, admin mengunggah sendiri, lalu mencatat URL publikasi tanpa parameter. Tautan akan tersedia di Iklan saya.
+- Buka [Pengaturan Owner](http://127.0.0.1:3000/#admin/pengaturan). Isi nomor WhatsApp layanan untuk verifikasi, rekening banner, tarif per hari dan biaya desain. Pemohon verifikasi dapat melihat nomor layanan. Paket Instagram tersedia jika tarif tambahannya di atas 0. Nomor admin dibiarkan kosong sampai Owner memasukkannya.
+- Di [Iklan saya](http://127.0.0.1:3000/#milik), pilih Promosikan di banner pada barang aktif. Pilih durasi 1, 3 atau 7 hari. Periksa total, lalu ajukan. Tunggu tagihan aktif dan ikuti [langkah pembayaran banner](PANDUAN.md#pembayaran-banner). Jangan transfer berdasarkan instruksi dari chat.
+- Di [Promosi](http://127.0.0.1:3000/#admin/promosi), periksa materi, terbitkan tagihan, lalu cocokkan laporan transfer dengan mutasi rekening. Jika penjual memilih jasa desain, unggah hasil desain saat menayangkan. Pengelola tidak dapat menyetujui promosi sendiri. Satu slot dapat tayang pada satu waktu. Untuk Instagram, admin mengunggah sendiri, lalu mencatat URL publikasi tanpa parameter. Tautan akan tersedia di Iklan saya.
 - Iklan terjual habis atau keluar dari status aktif menghentikan banner. Penyelesaian pembayaran dan pengembalian dana harus dikoordinasikan dengan pengelola.
 - Unggahan foto dikompresi di browser dan diperiksa agar gambar identik tidak terkirim dua kali dalam satu pilihan. Unggahan berhasil digunakan kembali jika formulir yang sama perlu dicoba ulang. Berkas lama yang tidak lagi terpakai masih perlu dibersihkan berkala.
 
@@ -102,7 +109,7 @@ Dengan server di http://127.0.0.1:3000 dan Chrome atau Edge terpasang, jalankan 
 
 Migrasi 003 sudah aktif di proyek Supabase yang terhubung. Jangan jalankan ulang. Untuk proyek lain yang sudah menggunakan 002, lanjutkan dengan 003 dan 004 berurutan.
 
-- Pembeli melengkapi nomor WhatsApp dan kecamatan sebelum menghubungi pemilik iklan. Pesan memuat nama produk, tautan dan kode kontak. Penjual bisa meninjau, memblokir dan melaporkan kontak melalui Iklan saya. Blokir di UnLoved hanya berlaku di situs.
+- Pembeli dan pemilik iklan memverifikasi WhatsApp dan mengisi kecamatan sebelum chat. Pesan memuat nama produk, tautan dan kode kontak. Penjual bisa meninjau, memblokir dan melaporkan kontak melalui Iklan saya. Blokir di UnLoved hanya berlaku di situs.
 - Iklan jual memiliki stok 1 sampai 999 unit. Untuk mencatat transaksi, buka Iklan saya, pilih Tandai terjual, cocokkan kode dengan WhatsApp dan isi jumlah unit setelah serah terima. Sisa stok tetap muncul di katalog. Stok habis menghentikan promosi dan mengeluarkan iklan dari katalog. Barang tetap terlihat di profil.
 - Satu akun pembeli memiliki maksimal satu transaksi per iklan. Gabungkan semua unit untuk pembeli tersebut. Opsi penjualan di luar situs mengurangi stok tanpa membuat undangan bagi pembeli. Koreksi undangan membatalkan tautan sebelumnya tanpa mengubah stok.
 - Hanya akun yang dipilih dapat mengonfirmasi dan menulis satu ulasan selama tujuh hari sejak undangan. Foto, harga iklan, kondisi dan nama barang disimpan saat penjualan. Untuk transaksi sebelum pembaruan, data produk berasal dari iklan saat migrasi. UnLoved tidak memverifikasi pembayaran di WhatsApp.

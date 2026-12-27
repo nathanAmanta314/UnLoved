@@ -109,6 +109,23 @@ export default function Dashboard({
           </button>
         ))}
       </nav>
+      {owner &&
+        tab === "Ringkasan" &&
+        (!config.promo_phone || !config.bank) && (
+          <div className="note">
+            <h3>Lengkapi pengaturan layanan</h3>
+            {!config.promo_phone && (
+              <p>
+                Anggota perlu nomor WhatsApp admin untuk memverifikasi akun
+                sebelum chat dan memasang iklan.
+              </p>
+            )}
+            {!config.bank && (
+              <p>Tambahkan rekening penerima untuk membuka pengajuan banner.</p>
+            )}
+            <a href="#admin/pengaturan">Buka pengaturan →</a>
+          </div>
+        )}
       {tab === "Ringkasan" && (
         <div className="dashboard-grid">
           {stats.map(([k, v]) => (
@@ -501,6 +518,46 @@ export default function Dashboard({
             Anggota dapat membeli dan menjual. Hanya Owner yang dapat mengangkat
             admin. Cocokkan ID akun terlebih dahulu.
           </p>
+          <form
+            className="panel"
+            autoComplete="off"
+            onSubmit={(e) => {
+              e.preventDefault();
+              act(
+                "verify_phone",
+                Object.fromEntries(new FormData(e.currentTarget)),
+              );
+            }}
+          >
+            <h3>Verifikasi WhatsApp</h3>
+            <p>
+              Buka info kontak pengirim di WhatsApp admin. Salin nomor pengirim
+              langsung dari sana dan kode dari pesan terbaru. Abaikan pesan
+              terusan, tangkapan layar, atau nomor yang ditulis dalam pesan.
+            </p>
+            <label>
+              Nomor pengirim
+              <input
+                name="phone"
+                required
+                type="tel"
+                maxLength={24}
+                placeholder="08… atau +628…"
+              />
+            </label>
+            <label>
+              Kode verifikasi WhatsApp
+              <input
+                name="token"
+                required
+                minLength={16}
+                maxLength={16}
+                pattern="[A-Fa-f0-9]{16}"
+                placeholder="16 karakter dari pesan"
+              />
+            </label>
+            <button className="primary">Verifikasi pengirim</button>
+          </form>
           <input
             type="search"
             placeholder="Cari nama atau ID akun"
@@ -526,7 +583,10 @@ export default function Dashboard({
               </h3>
               <p>
                 {m.area || "Kecamatan belum diisi"} ·{" "}
-                {m.approved ? "Iklan disetujui" : "Belum ada persetujuan"}
+                {m.approved ? "Iklan disetujui" : "Belum ada persetujuan"} ·{" "}
+                {m.verified
+                  ? "WhatsApp terverifikasi"
+                  : "WhatsApp belum diverifikasi"}
               </p>
               <small>ID {m.id}</small>
               <div className="actions">
@@ -594,7 +654,7 @@ export default function Dashboard({
             />
           </label>
           <label>
-            WhatsApp admin promosi
+            WhatsApp admin untuk verifikasi
             <input
               type="tel"
               name="promo_phone"
@@ -602,9 +662,43 @@ export default function Dashboard({
               placeholder="08…"
             />
             <small>
-              Gunakan nomor operasional. Penjual yang masuk dapat melihatnya
-              untuk koordinasi pembayaran.
+              Gunakan nomor khusus layanan. Anggota akan mengirim kode
+              verifikasi ke sini. Perubahan nomor membatalkan kode yang belum
+              digunakan.
             </small>
+          </label>
+          <h3>Transfer bank untuk banner</h3>
+          <p>
+            Isi ketiga kolom untuk mengaktifkan pengajuan. Perubahan berlaku
+            untuk tagihan baru. Cocokkan pembayaran melalui mutasi bank.
+          </p>
+          <label>
+            Nama bank
+            <input
+              name="bank"
+              minLength={2}
+              maxLength={40}
+              defaultValue={config.bank || ""}
+            />
+          </label>
+          <label>
+            Nomor rekening
+            <input
+              name="account_no"
+              inputMode="numeric"
+              pattern="[0-9]{6,24}"
+              maxLength={24}
+              defaultValue={config.account_no || ""}
+            />
+          </label>
+          <label>
+            Nama pemilik rekening
+            <input
+              name="beneficiary"
+              minLength={2}
+              maxLength={80}
+              defaultValue={config.beneficiary || ""}
+            />
           </label>
           <label>
             Biaya jasa desain (Rp)

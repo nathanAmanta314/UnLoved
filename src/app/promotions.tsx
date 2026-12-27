@@ -103,10 +103,18 @@ export function SellerPromo({
         a.state === "pending" ||
         (a.state === "live" && Date.parse(a.ends) > now),
     );
-  const fits = Date.parse(post.expires) > now + days * 86400000;
+  const fits = Date.parse(post.expires) > now + days * 86400000 + 3600000;
+  const ready = !!(config.payment_ready || config.bank) && !!db.me?.verified_at;
   return (
     <>
-      {canApply && (
+      {canApply &&
+        !ready &&
+        (db.me?.verified_at ? (
+          <p>Rekening promosi belum diatur. Jangan transfer.</p>
+        ) : (
+          <a href="#profil">Verifikasi WhatsApp untuk promosi →</a>
+        ))}
+      {canApply && ready && (
         <details>
           <summary>Promosikan di banner</summary>
           <p>
@@ -175,50 +183,69 @@ export function SellerPromo({
           <Info ad={ad} now={now} />
           {ad.state === "pending" && (
             <>
-              {config.promo_phone ? (
-                <a
-                  href={
-                    "https://wa.me/" +
-                    config.promo_phone +
-                    "?text=" +
-                    encodeURIComponent(
-                      "Halo Admin " +
-                        config.brand +
-                        ", saya ingin mengonfirmasi ketersediaan slot dan pembayaran promosi " +
-                        ref(ad) +
-                        " untuk " +
-                        post.title +
-                        " selama " +
-                        ad.days +
-                        " hari. Total " +
-                        rupiah(ad.total) +
-                        ".",
-                    )
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Koordinasi pembayaran di WhatsApp ↗
-                </a>
+              {ad.claimed_at ? (
+                <p>
+                  Menunggu pemeriksaan mutasi bank. Simpan bukti transfer dan
+                  jangan bayar lagi.
+                </p>
+              ) : ad.due_at && Date.parse(ad.due_at) > now && ad.account_no ? (
+                <>
+                  <p>
+                    Transfer tepat <strong>{rupiah(ad.total)}</strong> ke
+                    rekening berikut sebelum{" "}
+                    {new Date(ad.due_at).toLocaleString("id-ID")}.
+                  </p>
+                  <p>
+                    <strong>
+                      {ad.bank} · {ad.account_no}
+                    </strong>
+                    <br />
+                    a.n. {ad.beneficiary}
+                  </p>
+                  <p>
+                    Tulis {ref(ad)} di berita transfer. Abaikan permintaan
+                    transfer ke rekening lain. Jangan unggah bukti transfer ke
+                    katalog.
+                  </p>
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Sudah transfer sesuai tagihan ini? Admin akan memeriksa mutasi.",
+                        )
+                      )
+                        void send("claim_payment", {
+                          id: post.id,
+                          target: ad.id,
+                        });
+                    }}
+                  >
+                    Saya sudah transfer
+                  </button>
+                </>
               ) : (
                 <p>
-                  Kontak promosi belum diatur Owner. Tunggu konfirmasi pengelola
-                  sebelum membayar.
+                  {ad.due_at
+                    ? "Tagihan kedaluwarsa. Hubungi admin jika sudah transfer."
+                    : "Menunggu tagihan admin."}{" "}
+                  Jangan transfer sebelum tagihan aktif.
                 </p>
               )}
-              <p>Pastikan slot tersedia sebelum melakukan pembayaran.</p>
-              <button
-                onClick={() => {
-                  if (
-                    confirm(
-                      "Batalkan pengajuan ini? Jika sudah membayar, hubungi admin dahulu.",
+              {!ad.claimed_at && (
+                <button
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "Batalkan pengajuan ini? Jika sudah membayar, hubungi admin dahulu.",
+                      )
                     )
-                  )
-                    void send("cancel_promo", { id: post.id, target: ad.id });
-                }}
-              >
-                Batalkan pengajuan
-              </button>
+                      void send("cancel_promo", { id: post.id, target: ad.id });
+                  }}
+                >
+                  Batalkan pengajuan
+                </button>
+              )}
             </>
           )}
         </div>
@@ -245,7 +272,11 @@ export function AdminPromo({
     if (
       confirm("Dana sudah masuk, materi sudah sesuai, dan banner siap tayang?")
     )
-      void send("publish", data, imageFile(new FormData(e.currentTarget)));
+      void send(
+        "publish",
+        { ...data, ...Object.fromEntries(new FormData(e.currentTarget)) },
+        imageFile(new FormData(e.currentTarget)),
+      );
   };
   return (
     <section className="panel">
@@ -276,10 +307,49 @@ export function AdminPromo({
           <p>Perlu pemeriksaan pengelola lain.</p>
         ) : (
           <>
-            <form onSubmit={publish}>
-              {ad.design && <BannerFile required />}
-              <button className="primary">Dana cocok, tayangkan</button>
-            </form>
+            {ad.claimed_at ? (
+              <form onSubmit={publish}>
+                <h3>Cocokkan mutasi bank</h3>
+                <p>
+                  {ad.bank} · {ad.account_no} · {ad.beneficiary}. Pastikan dana
+                  masuk untuk promosi {ref(ad)}. Periksa catatan bank secara
+                  langsung.
+                </p>
+                <label>
+                  Nominal masuk (Rp)
+                  <input type="number" name="received" min={1} required />
+                </label>
+                <label>
+                  Referensi transaksi bank
+                  <input
+                    name="transfer_ref"
+                    required
+                    minLength={6}
+                    maxLength={64}
+                  />
+                </label>
+                {ad.design && <BannerFile required />}
+                <button className="primary">Dana cocok, tayangkan</button>
+              </form>
+            ) : ad.due_at && Date.parse(ad.due_at) > now ? (
+              <p>
+                Menunggu transfer penjual. Batas waktu{" "}
+                {new Date(ad.due_at).toLocaleString("id-ID")}.
+              </p>
+            ) : (
+              <>
+                <p>
+                  Pastikan materi sesuai dan slot tersedia. Tagihan berlaku satu
+                  jam.
+                </p>
+                <button
+                  className="primary"
+                  onClick={() => void send("issue_invoice", data)}
+                >
+                  Terbitkan tagihan
+                </button>
+              </>
+            )}
             <details>
               <summary>Tolak pengajuan</summary>
               <form

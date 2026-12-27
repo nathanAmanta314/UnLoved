@@ -308,7 +308,8 @@ export function HowItWorks({ guide = false }: { guide?: boolean }) {
             <summary>Bagaimana cara menjual barang?</summary>
             <p>
               Masuk lewat Google. Isi nomor WhatsApp dan kecamatan di{" "}
-              <a href="#profil">profil</a>. Pilih{" "}
+              <a href="#profil">profil</a>. Kirim kode verifikasi dari nomor itu
+              ke WhatsApp admin. Setelah admin memverifikasi nomor, pilih{" "}
               <a href="#jual">Jual barang</a>, unggah 2–6 foto, tulis kondisi
               dan harga, lalu ajukan iklan. Cek status peninjauan di{" "}
               <a href="#milik">Iklan saya</a>.
@@ -317,10 +318,20 @@ export function HowItWorks({ guide = false }: { guide?: boolean }) {
           <details>
             <summary>Siapa yang bisa melihat nomor WhatsApp?</summary>
             <p>
-              Nomor tidak ditampilkan di katalog. Saat anggota yang sudah
-              melengkapi profil memilih untuk menghubungimu, nomor iklan
-              digunakan untuk membuka WhatsApp. Percakapan berlangsung di
-              WhatsApp.
+              Admin melihat nomor pengirim saat verifikasi. Nomor tidak tampil
+              di katalog. Anggota terverifikasi yang membuka chat dari iklanmu
+              akan mendapatkan nomor WhatsApp milikmu. Pemblokiran di UnLoved
+              tidak memblokir nomor di WhatsApp.
+            </p>
+          </details>
+          <details>
+            <summary>Bagaimana cara membayar promosi banner?</summary>
+            <p>
+              Tunggu tagihan di <a href="#milik">Iklan saya</a>. Periksa nomor
+              rekening, penerima, total, dan batas waktu di sana. Setelah
+              transfer, pilih “Saya sudah transfer”. Admin memeriksa mutasi
+              sebelum menayangkan banner. Jika tagihan kedaluwarsa setelah
+              membayar, hubungi admin dan jangan transfer lagi.
             </p>
           </details>
           <details>

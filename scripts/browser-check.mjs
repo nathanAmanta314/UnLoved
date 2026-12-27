@@ -21,7 +21,12 @@ try {
 create table auth.users(id uuid primary key,email_confirmed_at timestamptz default now(),deleted_at timestamptz,raw_user_meta_data jsonb);
 create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
 create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
-create table storage.objects(name text,bucket_id text,owner_id text);`);
+create table storage.objects(name text,bucket_id text,owner_id text,created_at timestamptz default now());
+alter table auth.users add column banned_until timestamptz;
+create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('session_id',auth.uid())$$;
+create view auth.sessions as select id, id user_id, null::timestamptz not_after from auth.users;
+create view auth.identities as select id user_id, 'google'::text provider from auth.users;
+create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current_setting('test.method',true),''),'oauth') authentication_method from auth.users;`);
   await db.exec(readFileSync("supabase/001_reboot.sql", "utf8"));
   await db.exec(readFileSync("supabase/002_marketplace_updates.sql", "utf8"));
   await db.exec(readFileSync("supabase/003_stock_and_activity.sql", "utf8"));
@@ -32,11 +37,23 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      "supabase/migrations/20261227015050_marketplace_guards.sql",
+      "utf8",
+    ),
+  );
   const [s, b, a, x] = Array.from({ length: 4 }, () => randomUUID());
   const run = async (str, ...args) => (await db.query(str, args)).rows[0];
-  const api = async (op, data = {}) =>
-    (await run("select public.unloved_v2($1,$2) r", op, JSON.stringify(data)))
-      .r;
+  const api = async (op, data = {}) => {
+    const { r } = await run(
+      "select public.unloved_v2($1,$2) r",
+      op,
+      JSON.stringify(data),
+    );
+    if (r?.error) throw Error(r.error);
+    return r;
+  };
   async function login(i) {
     await db.exec("reset role");
     await run("select set_config('test.uid',$1,false)", i || "");
@@ -47,12 +64,32 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   await db.exec(
     `insert into unloved.members(id,name,role) values('${a}','Owner','owner');insert into storage.objects values('a','unloved-v2','${s}'),('b','unloved-v2','${s}')`,
   );
+  async function verify(i) {
+    await login(i);
+    await api("request_phone");
+    const { me, challenge } = await api("read");
+    await login(a);
+    const payload = { phone: "+" + me.phone, token: challenge.token };
+    await api("verify_phone", payload);
+    await login(i);
+    assert((await api("read")).me.verified_at);
+  }
+  await login(a);
+  await api("settings", {
+    brand: "UnLoved",
+    rate: 15000,
+    promo_phone: "081200000003",
+    bank: "Bank Uji",
+    account_no: "0123456789",
+    beneficiary: "Penerima Uji",
+  });
   await login(s);
   await api("profile", {
     phone: "081234567891",
     area: "Kembaran",
     name: "Seller",
   });
+  await verify(s);
   const item = {
     title: "Tas kulit",
     description: "Kulit asli masih bagus",
@@ -81,6 +118,7 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
     area: "Kembaran",
     name: "Pembeli",
   });
+  await verify(b);
   await assert.rejects(api("settings", { rate: 1, brand: "Oo" }));
   const contact = await api("contact", { id });
   assert.equal(contact.phone, "6281234567891");
@@ -196,13 +234,25 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
   await p.check("input[name=instagram]");
   await p.setInputFiles("input[type=file]", "public/mascot/box.png");
   await click("Ajukan promosi");
-  await p
-    .getByText("Koordinasi pembayaran di WhatsApp", { exact: false })
-    .waitFor();
+  await p.getByText("Menunggu tagihan admin.", { exact: false }).waitFor();
   assert.equal((await api("read")).ads[0].total, 35000);
   await view(a);
   await openMenu("admin");
   await click("Promosi");
+  await click("Terbitkan tagihan");
+  await p.getByText("Menunggu transfer penjual.", { exact: false }).waitFor();
+  await view(s);
+  await click("Iklan saya");
+  await p.getByText(/0123456789/).waitFor();
+  await click("Saya sudah transfer");
+  await p
+    .getByText("Menunggu pemeriksaan mutasi bank.", { exact: false })
+    .waitFor();
+  await view(a);
+  await openMenu("admin");
+  await click("Promosi");
+  await p.fill("[name=received]", "35000");
+  await p.fill("[name=transfer_ref]", "TEST-1234");
   await click("Dana cocok, tayangkan");
   await p
     .getByText("Tautan setelah publikasi manual", { exact: false })
@@ -319,6 +369,33 @@ create table storage.objects(name text,bucket_id text,owner_id text);`);
     2,
   );
   console.log("Two-photo upload -> seller listing OK");
+  await view(x);
+  await openMenu("profil");
+  await p.fill("[name=name]", "Warga Uji");
+  await p.fill("[name=phone]", "081234567898");
+  await p.selectOption("[name=area]", { label: "Banyumas" });
+  await click("Simpan profil");
+  await click("Buat kode verifikasi");
+  const linkWA = await p
+    .getByText("Kirim lewat WhatsApp", { exact: false })
+    .getAttribute("href");
+  assert(linkWA.startsWith("https://wa.me/6281234567896?text="));
+  const { challenge } = await api("read");
+  assert(linkWA.includes(challenge.token));
+  await view(a);
+  await openMenu("admin");
+  await click("Pengguna");
+  await p.fill("[name=phone]", "+6281234567898");
+  await p.fill("[name=token]", challenge.token);
+  await click("Verifikasi pengirim");
+  await p.getByText("Tersimpan.", { exact: false }).waitFor();
+  await view(x);
+  await openMenu("profil");
+  await p.getByText(/Nomor .* sudah terverifikasi/).waitFor();
+  assert(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  );
+  console.log("WhatsApp challenge and sender verification OK");
   assert.deepEqual(errs, []);
   console.log("Buyer, rating, following, mobile, WA target and draft OK");
 } finally {

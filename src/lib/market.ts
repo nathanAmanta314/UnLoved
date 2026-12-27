@@ -4,6 +4,8 @@ export type Member = {
   name: string;
   role: string;
   phone: string;
+  verified_at?: string | null;
+  verified?: boolean;
   avatar: string;
   area: string;
   suspended: boolean;
@@ -50,6 +52,7 @@ export type Sale = {
   created: string;
 };
 export type Market = {
+  challenge?: { token: string; expires: string; destination: string } | null;
   notices: {
     id: string;
     title: string;
@@ -62,7 +65,12 @@ export type Market = {
   me: Member | null;
   members: Member[];
   posts: Post[];
-  contacts: { post: string; buyer: string; code: string }[];
+  contacts: {
+    post: string;
+    buyer: string;
+    code?: string;
+    valid_until: string;
+  }[];
   sales: Sale[];
   relations: { target: string; kind: string }[];
   ads: {
@@ -78,6 +86,11 @@ export type Market = {
     ig_link: string | null;
     note: string | null;
     paid_at: string;
+    bank?: string;
+    account_no?: string;
+    beneficiary?: string;
+    due_at?: string;
+    claimed_at?: string;
   }[];
   flags: {
     ticket: string;
@@ -99,6 +112,11 @@ export type Market = {
     design_rate: number;
     ig_rate: number;
     promo_phone?: string;
+    bank?: string;
+    account_no?: string;
+    beneficiary?: string;
+    verification_ready?: boolean;
+    payment_ready?: boolean;
   };
 };
 export const api = async <T = unknown>(
@@ -110,6 +128,7 @@ export const api = async <T = unknown>(
     data,
   });
   if (error) throw Error(error.message);
+  if (answer?.error) throw Error(answer.error);
   return answer as T;
 };
 export const rupiah = (v: number) => "Rp" + v.toLocaleString("id-ID");
@@ -166,11 +185,27 @@ async function webp(file: File) {
     !/^image\/(webp|png|jpeg)$/.test(file.type)
   )
     throw Error("Gunakan JPG, PNG, atau WebP hingga 12 MB per foto.");
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const prefix = String.fromCharCode(...header);
+  const signature =
+    (file.type === "image/png" && prefix.startsWith("\x89PNG\r\n\x1a\n")) ||
+    (file.type === "image/jpeg" && prefix.startsWith("\xff\xd8\xff")) ||
+    (file.type === "image/webp" &&
+      prefix.startsWith("RIFF") &&
+      prefix.slice(8) === "WEBP");
+  if (!signature) throw Error("Isi berkas tidak sesuai dengan format foto.");
   const img = await createImageBitmap(file).catch(() => {
     throw Error("Foto tidak dapat dibaca. Pilih gambar lain.");
   });
   const canvas = document.createElement("canvas");
   try {
+    if (
+      img.width * img.height > 48000000 ||
+      Math.max(img.width, img.height) > 12000
+    )
+      throw Error(
+        "Resolusi terlalu tinggi. Pilih foto hingga 48 megapiksel dengan sisi maksimal 12.000 piksel.",
+      );
     const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
     canvas.width = Math.max(1, Math.round(img.width * scale));
     canvas.height = Math.max(1, Math.round(img.height * scale));
@@ -219,7 +254,7 @@ export async function uploadFiles(id: string, files: File[]) {
       .upload(key, blob, { contentType: "image/webp" });
     if (error)
       throw Error(
-        "Unggahan foto gagal. Periksa koneksi dan sesi akun, lalu coba lagi.",
+        "Unggahan gagal. Periksa verifikasi akun, koneksi, dan batas 36 foto per 24 jam.",
       );
     uploaded.set(file, { owner: id, key });
     keys.push(key);

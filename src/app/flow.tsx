@@ -122,7 +122,7 @@ export function ReportForm({
 }
 
 export function AccountStatus({ me, mine }: { me: Member; mine: Post[] }) {
-  const complete = !!(me.phone && me.area);
+  const complete = !!(me.phone && me.area && me.verified_at);
   const approval = me.approved
     ? "Pengajuan disetujui"
     : mine.some((p) => p.status === "revision")
@@ -140,7 +140,9 @@ export function AccountStatus({ me, mine }: { me: Member; mine: Post[] }) {
       </div>
       <div>
         <small>Profil transaksi</small>
-        <span>{complete ? "Data lengkap" : "Lengkapi di bawah"}</span>
+        <span>
+          {complete ? "WhatsApp terverifikasi" : "Verifikasi di bawah"}
+        </span>
       </div>
       <a href="#milik">
         <small>

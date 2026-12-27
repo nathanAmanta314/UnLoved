@@ -172,7 +172,7 @@ export default function App({
       !(
         (manager && path.startsWith("admin")) ||
         (db?.me?.id &&
-          ["aktivitas", "milik", "mengikuti", "notifikasi"].includes(
+          ["aktivitas", "milik", "mengikuti", "notifikasi", "profil"].includes(
             path.split("/")[0],
           ))
       )
@@ -544,9 +544,11 @@ export default function App({
       requireLogin(path);
       return;
     }
-    if (!me.phone || !me.area) {
+    if (!me.phone || !me.area || !me.verified_at) {
       nav("profil/" + p.id);
-      message("Lengkapi WhatsApp dan kecamatan untuk menghubungi penjual.");
+      message(
+        "Lengkapi profil dan verifikasi WhatsApp sebelum menghubungi pemilik iklan.",
+      );
       return;
     }
     // Open synchronously from the click so a browser does not suppress the tab after the RPC.
@@ -1106,7 +1108,8 @@ export default function App({
                 />
                 <p>
                   Kirim kode ini bersama pesan WhatsApp. Kode menghubungkan akun
-                  Anda dengan iklan ini. Simpan bukti transaksi secara terpisah.
+                  Anda dengan iklan ini selama 7 hari. Simpan bukti transaksi
+                  secara terpisah.
                 </p>
                 <details>
                   <summary>Lihat pesan</summary>
@@ -1145,7 +1148,10 @@ export default function App({
                   <p>{s.review}</p>
                 </div>
               ))}
-            {!own && me && (
+            {!own && me && !me.verified_at && (
+              <a href={"#profil/" + id}>Verifikasi WhatsApp untuk melapor →</a>
+            )}
+            {!own && me?.verified_at && (
               <ReportForm id={id} flags={db.flags} myId={me.id} act={act} />
             )}
             {!own && !me && (
@@ -1339,17 +1345,21 @@ export default function App({
               Kelola identitas dan kontak untuk bertransaksi di {config.brand}.
             </p>
             <form
-              onSubmit={submit((d) =>
-                act(
-                  "profile",
-                  d,
-                  id === "jual" || id === "cari"
-                    ? id
-                    : post(id)
-                      ? "barang/" + id
-                      : "profil",
-                ),
-              )}
+              onSubmit={submit((d) => {
+                const phone = String(d.phone)
+                  .replace(/[\s()-]/g, "")
+                  .replace(/^(0|\+62)/, "62");
+                if (
+                  me.phone &&
+                  phone !== me.phone &&
+                  (me.verified_at || mine.length) &&
+                  !confirm(
+                    "Ganti nomor WhatsApp? Verifikasi akan diulang, iklan aktif ditinjau kembali, dan promosi terkait berhenti.",
+                  )
+                )
+                  return;
+                return act("profile", d, path);
+              })}
             >
               <label>
                 Nama tampilan
@@ -1362,6 +1372,10 @@ export default function App({
                     defaultValue={me.name}
                   />
                 </span>
+                <small>
+                  Nama dapat diubah sekali dalam tujuh hari. Hindari nomor dan
+                  sebutan admin.
+                </small>
               </label>
               <label>
                 Nomor WhatsApp
@@ -1372,11 +1386,15 @@ export default function App({
                     type="tel"
                     autoComplete="tel"
                     required
-                    defaultValue={me.phone || ""}
+                    defaultValue={me.phone ? "+" + me.phone : ""}
+                    maxLength={24}
                     placeholder="08xxxxxxxxxx"
                   />
                 </span>
-                <small>Gunakan nomor aktif dengan awalan 08 atau +62.</small>
+                <small>
+                  Gunakan 08… (10–13 digit) atau +628… tanpa angka 0 setelah
+                  +62.
+                </small>
               </label>
               <label>
                 Kecamatan
@@ -1391,11 +1409,11 @@ export default function App({
               <div className="hint">
                 <Info />
                 <small>
-                  {me.phone === "6280000000000"
-                    ? "Anda memakai nomor contoh. Masukkan nomor aktif untuk menerima chat langsung. "
-                    : "Nomor WhatsApp belum diverifikasi. "}
-                  Jika nomor berubah, admin akan meninjau kembali iklan aktif
-                  Anda.
+                  Nama dan kecamatan tampil di profil publik. Nomor dapat
+                  dilihat oleh anggota terverifikasi yang membuka chat dari
+                  iklan Anda. Jika nomor berubah, Anda perlu verifikasi lagi dan
+                  iklan aktif akan ditinjau ulang. Promosi terkait akan
+                  berhenti.
                 </small>
               </div>
               <div className="save-row">
@@ -1406,6 +1424,107 @@ export default function App({
               </div>
             </form>
           </Panel>
+          {me.phone && (
+            <Panel>
+              <h2>Verifikasi WhatsApp</h2>
+              {me.verified_at ? (
+                <>
+                  <p>Nomor +{me.phone} sudah terverifikasi.</p>
+                  {(id === "jual" || id === "cari" || post(id)) && (
+                    <a href={post(id) ? "#barang/" + id : "#" + id}>
+                      Lanjutkan →
+                    </a>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p>
+                    Satu nomor hanya bisa terhubung ke satu akun terverifikasi.
+                    Kirim kode dari <strong>+{me.phone}</strong> ke WhatsApp
+                    admin untuk mengaktifkan chat, iklan, dan laporan.
+                  </p>
+                  {!(config.verification_ready || config.promo_phone) ? (
+                    <p>
+                      WhatsApp admin belum tersedia.{" "}
+                      {me.role === "owner" && (
+                        <a href="#admin/pengaturan">Atur nomor layanan →</a>
+                      )}
+                    </p>
+                  ) : db.challenge && Date.parse(db.challenge.expires) > now ? (
+                    <>
+                      <Code
+                        label="Kode verifikasi"
+                        value={db.challenge.token}
+                      />
+                      <p>
+                        Berlaku sampai{" "}
+                        {new Date(db.challenge.expires).toLocaleTimeString(
+                          "id-ID",
+                          { hour: "2-digit", minute: "2-digit" },
+                        )}
+                        . Hanya kirim ke admin +{db.challenge.destination}.
+                        Jangan teruskan kode milik orang lain.
+                      </p>
+                      <div className="actions">
+                        <a
+                          className="primary"
+                          target="_blank"
+                          rel="noreferrer"
+                          href={
+                            "https://wa.me/" +
+                            db.challenge.destination +
+                            "?text=" +
+                            encodeURIComponent(
+                              "Saya ingin memverifikasi nomor pengirim ini untuk akun UnLoved saya (" +
+                                me.name +
+                                "). Kode verifikasi " +
+                                db.challenge.token,
+                            )
+                          }
+                        >
+                          Kirim lewat WhatsApp ↗
+                        </a>
+                        <button onClick={() => act("read", {})}>
+                          Cek status
+                        </button>
+                      </div>
+                      <p>
+                        Admin mencocokkan nomor pengirim secara manual. Status
+                        akan diperbarui di sini.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        className="primary"
+                        onClick={() =>
+                          act(
+                            "request_phone",
+                            {},
+                            undefined,
+                            "Kode siap dikirim ke admin.",
+                          )
+                        }
+                      >
+                        Buat kode verifikasi
+                      </button>
+                      <p>
+                        Kode berlaku 20 menit. Maksimal tiga kode per 24 jam.
+                      </p>
+                    </>
+                  )}
+                  {me.role === "owner" && (
+                    <p>
+                      Untuk verifikasi sendiri, nomor profil Owner harus sama
+                      dengan nomor layanan. Masukkan nomor dan kode di{" "}
+                      <a href="#admin/pengguna">Pengguna</a>. Untuk nomor
+                      berbeda, minta admin lain memeriksa pesan.
+                    </p>
+                  )}
+                </>
+              )}
+            </Panel>
+          )}
           <details className="relation-panel">
             <summary>
               <Users />
@@ -1451,11 +1570,11 @@ export default function App({
         <Panel>
           Iklan tidak dapat diedit. <a href="#milik">Kembali ke Iklan saya</a>
         </Panel>
-      ) : !me.phone || !me.area ? (
+      ) : !me.phone || !me.area || !me.verified_at ? (
         <Panel>
           <h2>Lengkapi profil dahulu</h2>
           <a href={"#profil/" + page}>
-            Tambahkan nomor WhatsApp dan kecamatan →
+            Lengkapi kecamatan dan verifikasi WhatsApp →
           </a>
         </Panel>
       ) : (
@@ -1646,8 +1765,8 @@ export default function App({
               Lengkapi profil, lalu pasang barang dengan 2–6 foto. Admin akan
               memeriksa pengajuan pertama Anda.
             </p>
-            <a href={me.phone ? "#jual" : "#profil/jual"}>
-              {me.phone ? "Pasang barang pertama" : "Lengkapi profil"}{" "}
+            <a href={me.verified_at ? "#jual" : "#profil/jual"}>
+              {me.verified_at ? "Pasang barang pertama" : "Verifikasi profil"}{" "}
               <ArrowRight />
             </a>
           </div>
@@ -1944,7 +2063,13 @@ export default function App({
                     ) : (
                       <h3>Iklan tidak tersedia</h3>
                     )}
-                    {!s && (
+                    {!s && !c.code && (
+                      <p>
+                        Kode kedaluwarsa. Buka chat dari iklan untuk meminta
+                        kode baru.
+                      </p>
+                    )}
+                    {!s && c.code && (
                       <>
                         <Code
                           label="Kode kontak"
@@ -1952,7 +2077,8 @@ export default function App({
                         />
                         <small>
                           Belum tercatat sebagai transaksi. Kirim kode ini
-                          kepada pemilik iklan melalui WhatsApp.
+                          kepada pemilik iklan melalui WhatsApp. Berlaku sampai{" "}
+                          {new Date(c.valid_until).toLocaleDateString("id-ID")}.
                         </small>
                       </>
                     )}
