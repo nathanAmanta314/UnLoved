@@ -31,7 +31,7 @@ export function SaleControls({
   const member = (buyer: string) => db.members.find((m) => m.id === buyer);
   const label = (buyer: string) => member(buyer)?.name || "Anggota";
   const form = (sale?: Sale) => (
-    <details key={sale?.id || String(p.revision)}>
+    <details key={sale?.invite || String(p.revision)}>
       <summary>{sale ? "Koreksi undangan" : "Tandai terjual"}</summary>
       <form
         onSubmit={(e) => {
@@ -44,6 +44,7 @@ export function SaleControls({
             {
               id: p.id,
               sale: sale?.id,
+              previous_invite: sale?.invite,
               revision: p.revision,
               quantity,
               external: outside,

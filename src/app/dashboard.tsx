@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import { Code } from "./flow";
-import { AdminPromo, type SubmitAd } from "./promotions";
+import { AdminPromo, needsReview, type SubmitAd } from "./promotions";
 import { RefreshCw, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { photo, rupiah, type Market } from "@/lib/market";
@@ -619,9 +619,11 @@ export default function Dashboard({
           ))}
       {tab === "Promosi" &&
         (ads.length ? (
-          ads.map((ad) => (
-            <AdminPromo db={db} ad={ad} send={sendPromo} key={ad.id} />
-          ))
+          [...ads]
+            .sort((a, b) => Number(needsReview(b)) - Number(needsReview(a)))
+            .map((ad) => (
+              <AdminPromo db={db} ad={ad} send={sendPromo} key={ad.id} />
+            ))
         ) : (
           <p>Belum ada pengajuan.</p>
         ))}

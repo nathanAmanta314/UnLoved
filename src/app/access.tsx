@@ -5,18 +5,16 @@ import { createClient } from "@/lib/supabase/client";
 import { safeNext } from "@/lib/validation";
 
 export default function Access({
-  google,
   next,
   brand,
 }: {
-  google: boolean | null;
   next: string;
   brand: string;
 }) {
   const [note, show] = useState("");
   const [pending, wait] = useState(false);
   const [local, setLocal] = useState(false);
-  const [ready, setReady] = useState(google);
+  const [ready, setReady] = useState<boolean | null>(null);
   useEffect(() => {
     const timer = setTimeout(
       () => setLocal(["localhost", "127.0.0.1"].includes(location.hostname)),

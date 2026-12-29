@@ -42,6 +42,12 @@ export function PhotoEditor({
     [urls],
   );
   function change(next: Slot[]) {
+    for (const url of urls) {
+      if (!next.some((slot) => slot.src === url)) {
+        URL.revokeObjectURL(url);
+        urls.delete(url);
+      }
+    }
     setWarn("");
     setSlots(next);
     onChange(next);
@@ -54,7 +60,10 @@ export function PhotoEditor({
       );
     if (
       files.some(
-        (f) => f.size > 12000000 || !/^image\/(png|webp|jpeg)$/.test(f.type),
+        (f) =>
+          !f.size ||
+          f.size > 12000000 ||
+          !/^image\/(png|webp|jpeg)$/.test(f.type),
       )
     )
       return setWarn("Gunakan JPG, PNG atau WebP hingga 12 MB per foto.");

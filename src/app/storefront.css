@@ -1,7 +1,7 @@
 /* Identitas UnLoved */
 .shell {
   gap: clamp(14px, 2.2vw, 34px);
-  min-height: 80px;
+  min-height: 72px;
 }
 .brand {
   color: var(--ink);
@@ -16,6 +16,7 @@
 .brand img {
   flex: none;
   width: 46px;
+  height: auto;
   margin-left: -4px;
 }
 .brand b {
@@ -129,7 +130,7 @@
 }
 .view-home,
 .view-dicari {
-  padding-top: 25px;
+  padding-top: 20px;
 }
 .hero,
 .paid-banner,
@@ -145,10 +146,10 @@
   display: grid;
   grid-template-columns: 47% 53%;
   align-items: center;
-  min-height: 310px;
+  min-height: 252px;
 }
 .hero-copy {
-  padding: 32px 0 34px clamp(34px, 4vw, 64px);
+  padding: 24px 0 24px clamp(32px, 3.3vw, 52px);
   position: relative;
   z-index: 1;
 }
@@ -167,11 +168,11 @@
   stroke-width: 2.3;
 }
 .hero h1 {
-  font-size: clamp(44px, 4.45vw, 64px);
+  font-size: clamp(42px, 3.8vw, 54px);
   line-height: 1.01;
   letter-spacing: -0.062em;
   font-weight: 795;
-  margin: 14px 0 19px;
+  margin: 10px 0 16px;
   color: #3b241c;
 }
 .hero h1 span {
@@ -189,7 +190,7 @@
 }
 .hero p {
   margin: 0;
-  max-width: 390px;
+  max-width: 365px;
   line-height: 1.5;
   color: #654b3a;
   font-size: 15px;
@@ -199,7 +200,7 @@
   display: flex;
   align-items: center;
   gap: 24px;
-  margin-top: 22px;
+  margin-top: 16px;
 }
 .hero-actions button {
   background: #40271e;
@@ -230,7 +231,7 @@
 .scrapbook {
   position: relative;
   width: 96%;
-  max-width: 608px;
+  max-width: 538px;
   aspect-ratio: 1.88;
   isolation: isolate;
   right: 2%;
@@ -282,7 +283,7 @@
   display: block;
   text-align: center;
   line-height: 2.25;
-  font-size: clamp(11px, 1.15vw, 17px);
+  font-size: clamp(11px, 1.05vw, 15px);
   letter-spacing: -0.02em;
   font-weight: 740;
 }
@@ -332,7 +333,7 @@
 }
 .category-wrap {
   position: relative;
-  margin: 26px 0;
+  margin: 16px 0 14px;
 }
 .categories {
   display: flex;
@@ -351,27 +352,27 @@
   flex-direction: column;
   color: #54473f;
   white-space: nowrap;
-  gap: 8px;
+  gap: 4px;
   min-width: 66px;
   font-size: 13px;
   font-weight: 540;
   outline-offset: 1px;
 }
 .categories button span {
-  width: 51px;
-  height: 49px;
-  border-radius: 16px;
+  width: 42px;
+  height: 38px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
-  background: var(--wash);
+  background: transparent;
   color: #634a3d;
   transition:
     background-color 0.16s,
     transform 0.16s;
 }
 .categories button svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 .categories button:hover span {
   background: var(--soft);
@@ -381,7 +382,7 @@
 .categories button[aria-pressed="true"] span {
   background: var(--soft);
   color: var(--brand);
-  box-shadow: 0 0 0 1.4px #ed9967 inset;
+  box-shadow: none;
 }
 .categories button[aria-pressed="true"] {
   color: var(--brand);
@@ -393,8 +394,8 @@
 .catalog-head {
   gap: 10px;
   justify-content: space-between;
-  margin: 0 0 18px;
-  padding-top: 23px;
+  margin: 0 0 14px;
+  padding-top: 16px;
   border-top: var(--line);
 }
 .catalog-count {
@@ -663,10 +664,6 @@
 .product-view .contact:hover {
   background: #125938;
 }
-.product-view .panel .item-meta {
-  margin-bottom: 16px;
-  padding-bottom: 17px;
-}
 .product-view .seller-link {
   margin-top: 12px;
 }
@@ -907,7 +904,7 @@ footer a:hover {
     );
   }
   .hero-copy {
-    padding: 30px 0 30px 32px;
+    padding: 24px 0 24px 30px;
   }
   .hero p {
     font-size: 14px;
@@ -1066,7 +1063,7 @@ footer a:hover {
   }
   .view-home,
   .view-dicari {
-    padding-top: 15px;
+    padding-top: 12px;
   }
   .hero {
     grid-template-columns: 58% 42%;
@@ -1085,15 +1082,15 @@ footer a:hover {
     );
   }
   .hero-copy {
-    padding: 20px 0 20px 19px;
+    padding: 16px 0 16px 17px;
   }
   .hero h1 {
     font-size: clamp(27px, 7.4vw, 39px);
     line-height: 1.05;
-    margin: 10px 0 16px;
+    margin: 0 0 12px;
   }
   .local {
-    font-size: 10.5px;
+    display: none;
     gap: 4px;
   }
   .local svg {
@@ -1101,17 +1098,17 @@ footer a:hover {
     height: 12px;
   }
   .hero p {
-    font-size: 12px;
+    font-size: 12.5px;
     max-width: 240px;
     line-height: 1.4;
     text-wrap: wrap;
   }
   .hero-actions {
-    margin-top: 16px;
+    margin-top: 12px;
   }
   .hero-actions button {
     font-size: 12px;
-    min-height: 36px;
+    min-height: 40px;
     padding: 9px 13px;
   }
   .hero-actions button svg {
@@ -1125,11 +1122,12 @@ footer a:hover {
     display: none;
   }
   .scrapbook {
-    width: 130%;
+    width: min(128%, 210px);
     aspect-ratio: 1;
     position: absolute;
-    right: -10%;
-    bottom: 0;
+    right: 0;
+    bottom: 50%;
+    transform: translate(8%, 50%);
   }
   .otter {
     bottom: 0;
@@ -1142,35 +1140,35 @@ footer a:hover {
     top: 4%;
   }
   .category-wrap {
-    margin: 16px 0 20px;
+    margin: 12px 0;
   }
   .categories {
     gap: 5px;
     padding-left: 1px;
   }
   .categories button {
-    font-size: 11.5px;
+    font-size: 12px;
     min-width: 60px;
-    gap: 6px;
+    gap: 3px;
     min-height: 0;
   }
   .categories button span {
-    width: 44px;
-    height: 43px;
-    border-radius: 14px;
+    width: 39px;
+    height: 35px;
+    border-radius: 10px;
   }
   .categories button svg {
     width: 21px;
     height: 21px;
   }
   .scroll-categories {
-    top: 9%;
-    width: 25px;
-    min-height: 34px;
+    top: 7%;
+    width: 31px;
+    min-height: 38px;
   }
   .catalog-head {
     padding-top: 0;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     gap: 4px;
     border: 0;
   }
@@ -1190,7 +1188,7 @@ footer a:hover {
   .filter-btn {
     padding: 0 10px;
     font-size: 12px;
-    min-height: 35px;
+    min-height: 38px;
     gap: 5px;
   }
   .filter-btn svg {
@@ -1203,7 +1201,7 @@ footer a:hover {
     padding: 2px;
   }
   .sort-select {
-    min-height: 35px;
+    min-height: 38px;
   }
   .sort-select select {
     font-size: 12px;
@@ -1350,7 +1348,7 @@ footer a:hover {
     font-size: clamp(23px, 7.4vw, 28px);
   }
   .hero p {
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .catalog-count {
     font-size: 18px;
@@ -1366,5 +1364,157 @@ footer a:hover {
   }
   .location-choice {
     font-size: 11px;
+  }
+}
+
+.skip-link {
+  position: fixed;
+  left: 12px;
+  top: 8px;
+  z-index: 100;
+  transform: translateY(-160%);
+  background: var(--paper);
+}
+.skip-link:focus {
+  transform: none;
+}
+main:focus {
+  outline: none;
+}
+main {
+  scroll-margin-top: 12px;
+}
+.photo-missing:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: var(--muted);
+}
+.examples {
+  margin-block: 32px;
+  border-top: var(--line);
+  padding-block: 18px;
+}
+.examples summary {
+  font-weight: 650;
+  padding: 10px 0;
+  color: var(--accent);
+}
+.examples > p {
+  margin-bottom: 16px;
+}
+.categories {
+  scroll-padding-inline: 4px 42px;
+}
+.location-choice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 700px) {
+  html {
+    scroll-padding-bottom: 96px;
+  }
+  .hero p {
+    max-width: 228px;
+  }
+  .card .heart {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (max-width: 480px) {
+  .category-wrap {
+    padding-right: 28px;
+  }
+  .categories {
+    gap: 4px;
+    padding: 4px 0;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 0;
+  }
+  .categories button {
+    min-width: 0;
+    flex: 0 0 calc((100% - 12px) / 4);
+    padding-inline: 0;
+    scroll-snap-align: start;
+    outline-offset: -2px;
+  }
+  .categories button:nth-child(5) {
+    flex-basis: 90px;
+  }
+  .scroll-categories {
+    right: -6px;
+    top: 16%;
+    min-height: 34px;
+    box-shadow: none;
+  }
+}
+@media (max-width: 355px) {
+  .catalog-head {
+    gap: 2px;
+  }
+  .toolbar {
+    gap: 3px;
+  }
+  .toolbar .refresh {
+    width: 24px;
+  }
+  .sort-select select {
+    max-width: 84px;
+    padding-left: 6px;
+    padding-right: 18px;
+  }
+  .sort-select svg:last-child {
+    right: 4px;
+  }
+  .filter-btn {
+    padding-inline: 6px;
+  }
+  .filter-btn .counter {
+    display: none;
+  }
+  .filter-btn:has(.counter) {
+    color: var(--accent);
+    background: var(--soft);
+  }
+  .catalog-count {
+    font-size: 17px;
+  }
+}
+@media (min-width: 701px) {
+  .short-catalog {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .short-catalog .products {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .short-catalog .products:has(.card:only-child) {
+    grid-template-columns: 1fr;
+  }
+  .short-catalog:has(.card:only-child) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}
+@media (min-width: 701px) and (max-width: 1000px) {
+  .short-catalog {
+    grid-template-columns: 2fr 1fr;
+  }
+  .short-catalog .request-link {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 18px;
+  }
+  .short-catalog .request-link > img {
+    width: 80px;
+  }
+  .short-catalog .request-link p {
+    font-size: 13px;
   }
 }

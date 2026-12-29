@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { browserClient } from "@/lib/market";
 import areas from "@/lib/areas.json";
 import {
   api,
@@ -21,7 +21,16 @@ import {
   type Post,
 } from "@/lib/market";
 import { PhotoEditor, resolvePhotos } from "./photos";
-import Dashboard from "./dashboard";
+import dynamic from "next/dynamic";
+import { ListingGrid } from "./listing-grid";
+import { catalogResults, isExample } from "@/lib/catalog";
+import {
+  CatalogSearch,
+  CatalogFilters,
+  type Selection,
+} from "./catalog-controls";
+import { readDrafts, readFavorites } from "@/lib/preferences";
+const Dashboard = dynamic(() => import("./dashboard"));
 import { SellerPromo, type SubmitAd } from "./promotions";
 import { uploadFiles } from "@/lib/market";
 import { SaleControls } from "./sales";
@@ -49,7 +58,8 @@ import {
   ArrowRight,
   Info,
   MapPin,
-  Search,
+  Package,
+  Tag,
   Users,
   UserRound,
   Phone,
@@ -62,10 +72,11 @@ import {
   MessageCircle,
   Check,
   Store,
-  Inbox,
   ShieldCheck,
 } from "lucide-react";
-import Access from "./access";
+const Access = dynamic(() => import("./access"), {
+  loading: () => <p role="status">Menyiapkan halaman masuk…</p>,
+});
 import { Code, ReportForm, AccountStatus } from "./flow";
 
 const nav = (to: string) => {
@@ -81,11 +92,11 @@ function Panel({ children }: { children: ReactNode }) {
 export default function App({
   initial,
   failure,
-  google,
+  initialNow,
 }: {
   initial: Market | null;
   failure?: string;
-  google: boolean | null;
+  initialNow: number;
 }) {
   const [filterOpen, showFilters] = useState(false);
   const [limit, setLimit] = useState(8);
@@ -102,12 +113,15 @@ export default function App({
     [busy, setBusy] = useState(false);
   const [q, search] = useState(""),
     [cat, setCat] = useState(""),
-    [area, locate] = useState(""),
-    [grade, setGrade] = useState(""),
     [sort, setSort] = useState("Terbaru");
-  const [floor, min] = useState(""),
-    [ceiling, max] = useState(""),
-    [guestSaved, setSaved] = useState<string[]>([]);
+  const [selection, setSelection] = useState<Selection>({
+    area: "",
+    grade: "",
+    floor: "",
+    ceiling: "",
+  });
+  const { area, grade, floor, ceiling } = selection;
+  const [guestSaved, setSaved] = useState<string[]>([]);
   const [wa, setWa] = useState<{
     post: string;
     link: string;
@@ -115,9 +129,17 @@ export default function App({
     code: string;
   } | null>(null);
   const slots = useRef<Parameters<typeof resolvePhotos>[1] | null>(null);
-  const [now, tick] = useState(0);
+  const [now, tick] = useState(initialNow);
+  const [origin, setOrigin] = useState("");
+  const locked = useRef(false);
+  const lastRead = useRef(0);
+  const main = useRef<HTMLElement>(null);
   useEffect(() => {
-    const route = () => {
+    const route = (event?: HashChangeEvent) => {
+      if (event)
+        requestAnimationFrame(() =>
+          main.current?.focus({ preventScroll: true }),
+        );
       slots.current = null;
       const target = location.hash.slice(1) || "home";
       setPath(target);
@@ -125,6 +147,7 @@ export default function App({
       setWa(null);
       showFilters(false);
       const previous = lastGrid.current;
+      if (target.startsWith("barang/")) setOrigin(previous?.route || "");
       if (previous?.route === target) {
         setLimit(previous.limit);
         requestAnimationFrame(() => window.scrollTo(0, previous.top));
@@ -151,10 +174,8 @@ export default function App({
       }
       route();
       tick(Date.now());
-      try {
-        storeDrafts(JSON.parse(localStorage.getItem("ul-drafts-v2") || "{}"));
-        setSaved(JSON.parse(localStorage.getItem(saveKey) || "[]"));
-      } catch {}
+      storeDrafts(readDrafts());
+      setSaved(readFavorites(saveKey));
     }, 0);
     const timer = setInterval(() => tick(Date.now()), 30000);
     window.addEventListener("hashchange", route);
@@ -168,7 +189,6 @@ export default function App({
   const epoch = useRef(0);
   useEffect(() => {
     if (
-      busy ||
       !(
         (manager && path.startsWith("admin")) ||
         (db?.me?.id &&
@@ -181,7 +201,7 @@ export default function App({
     let active = true,
       loading = false;
     const refresh = async () => {
-      if (!active || loading || document.hidden) return;
+      if (!active || loading || locked.current || document.hidden) return;
       loading = true;
       const seq = epoch.current;
       try {
@@ -194,7 +214,7 @@ export default function App({
         loading = false;
       }
     };
-    void refresh();
+    if (Date.now() - lastRead.current > 1500) void refresh();
     const interval = setInterval(refresh, 30000);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -204,14 +224,40 @@ export default function App({
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [manager, path, busy, db?.me?.id]);
+  }, [manager, path, db?.me?.id]);
   const userId = db?.me?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    void browserClient()
+      .then((client) => {
+        if (!active) return;
+        const {
+          data: { subscription },
+        } = client.auth.onAuthStateChange((event, session) => {
+          if (
+            event === "SIGNED_OUT" ||
+            (event === "SIGNED_IN" && session?.user.id !== userId)
+          ) {
+            location.replace("/");
+          }
+        });
+        unsubscribe = () => subscription.unsubscribe();
+      })
+      .catch(() => {
+        if (active) message("Sesi tidak dapat diperiksa. Muat ulang halaman.");
+      });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [userId]);
   useEffect(() => {
     if (
       !userId ||
-      busy ||
       path.startsWith("admin") ||
-      ["aktivitas", "milik", "mengikuti", "notifikasi"].includes(
+      ["aktivitas", "milik", "mengikuti", "notifikasi", "profil"].includes(
         path.split("/")[0],
       )
     )
@@ -219,7 +265,7 @@ export default function App({
     let live = true,
       checking = false;
     const poll = async () => {
-      if (document.hidden || checking) return;
+      if (document.hidden || checking || locked.current) return;
       checking = true;
       const seq = epoch.current;
       try {
@@ -241,13 +287,14 @@ export default function App({
       clearInterval(interval);
       window.removeEventListener("focus", poll);
     };
-  }, [userId, busy, path]);
+  }, [userId, path]);
   async function run(
     task: () => Promise<unknown>,
     target?: string,
     success = "Tersimpan.",
   ) {
-    if (busy) return;
+    if (locked.current) return;
+    locked.current = true;
     epoch.current++;
     setBusy(true);
     message("");
@@ -255,6 +302,7 @@ export default function App({
       await task();
       try {
         setDb(await api<Market>("read"));
+        lastRead.current = Date.now();
       } catch (e) {
         if (success === "Data diperbarui.") throw e;
         message(
@@ -268,6 +316,7 @@ export default function App({
     } catch (e) {
       message(e instanceof Error ? e.message : "Coba lagi.");
     } finally {
+      locked.current = false;
       setBusy(false);
     }
   }
@@ -281,9 +330,16 @@ export default function App({
       ? run(async () => {}, target, success ?? "Data diperbarui.")
       : run(() => api(op, data), target, success);
   const logout = async () => {
-    await createClient().auth.signOut({ scope: "local" });
+    try {
+      const { error } = await (
+        await browserClient()
+      ).auth.signOut({ scope: "local" });
+      if (error) throw error;
+    } catch {
+      message("Belum bisa keluar. Periksa koneksi lalu coba lagi.");
+      return;
+    }
     location.replace("/");
-    location.reload();
   };
   if (!db)
     return (
@@ -299,9 +355,11 @@ export default function App({
   const { me, members, posts, relations, contacts, sales, ads, config } = db;
   const staff = me && ["owner", "admin"].includes(me.role);
   const [page, id] = path.split("/");
-  const person = (key: string) => members.find((m) => m.id === key);
+  const people = new Map(members.map((member) => [member.id, member]));
+  const byId = new Map(posts.map((post) => [post.id, post]));
+  const person = (key: string) => people.get(key);
   const name = (key: string) => person(key)?.name || "Anggota";
-  const post = (key: string) => posts.find((p) => p.id === key);
+  const post = (key: string) => byId.get(key);
   const mine = posts.filter((p) => p.seller === me?.id);
   const status = (p: Post) =>
     p.status === "active" && now >= when(p.expires)
@@ -309,11 +367,20 @@ export default function App({
       : p.display === "reserved" && p.reserved && now >= when(p.reserved)
         ? "active"
         : p.display;
-  const live = posts.filter(
+  const visible = posts.filter(
     (p) =>
       ["reserved", "active"].includes(status(p)) &&
       !person(p.seller)?.suspended,
   );
+  const live = visible.filter((p) => !isExample(p));
+  const canShowSaved = (key: string) => {
+    const p = post(key);
+    return (
+      !!p &&
+      ["active", "reserved", "sold"].includes(status(p)) &&
+      !person(p.seller)?.suspended
+    );
+  };
   const related = (t: string, k: string) =>
     relations.some((r) => r.target === t && r.kind === k);
   const requireLogin = (dest: string) => {
@@ -358,7 +425,7 @@ export default function App({
   function favorite(p: Post) {
     return (
       <button
-        aria-label="Favorit"
+        aria-label={"Favorit · " + p.title}
         aria-pressed={saved.includes(p.id)}
         className="heart"
         onClick={() => fave(p.id)}
@@ -370,85 +437,50 @@ export default function App({
       </button>
     );
   }
-  const grid = (rows: Post[]) =>
-    rows.length ? (
-      <div className="products">
-        {rows.map((p) => (
-          <article key={p.id} className="card">
-            <a
-              href={"#barang/" + p.id}
-              onClick={(e) => {
-                if (
-                  page !== "barang" &&
-                  !e.ctrlKey &&
-                  !e.metaKey &&
-                  !e.shiftKey
-                ) {
-                  lastGrid.current = {
-                    route: path,
-                    top: window.scrollY,
-                    limit,
-                  };
-                }
-              }}
-            >
-              <div
-                className={"card-photo" + (!p.photos.length ? " wanted" : "")}
-              >
-                <img alt="" loading="lazy" src={photo(p.photos[0])} />
-                {status(p) !== "active" && (
-                  <span className="stock-badge">{statuses[status(p)]}</span>
-                )}
-              </div>
-              <div className="info">
-                <h3>{p.title}</h3>
-                <strong>
-                  {p.price === 0 ? "Gratis" : rupiah(p.price)}
-                  {p.negotiable && !!p.price && p.kind === "jual" && (
-                    <em>Nego</em>
-                  )}
-                </strong>
-                <small>
-                  <span className="place">
-                    <MapPin />
-                    {p.area}
-                  </span>
-                  <i />
-                  <span className="condition">{p.quality}</span>
-                </small>
-                {(p.stock > 1 || p.kind === "cari") && (
-                  <small>
-                    {p.kind === "cari"
-                      ? "Dicari oleh " + name(p.seller)
-                      : p.stock + " unit tersedia"}
-                  </small>
-                )}
-              </div>
-            </a>
-            {favorite(p)}
-          </article>
-        ))}
-      </div>
-    ) : (
-      <div className="empty">
-        <Inbox size={30} />
-        <h3>
-          {page === "favorit"
-            ? "Belum ada favorit"
+  const browsing = !q.trim() && !area && !cat && !floor && !ceiling && !grade;
+  const grid = (rows: Post[]) => (
+    <ListingGrid
+      rows={rows}
+      name={name}
+      favorite={favorite}
+      status={status}
+      remember={() => {
+        if (page !== "barang")
+          lastGrid.current = { route: path, top: window.scrollY, limit };
+      }}
+      emptyArt={
+        page === "favorit"
+          ? "lying"
+          : page === "dicari"
+            ? "megaphone"
+            : "search"
+      }
+      emptyTitle={
+        page === "favorit"
+          ? "Belum ada favorit"
+          : page === "dicari"
+            ? "Belum ada permintaan"
+            : "Belum ada barang yang sesuai"
+      }
+      emptyTip={
+        page === "favorit"
+          ? "Ketuk ikon hati pada barang yang kamu suka untuk menyimpannya di sini."
+          : catalog && !browsing
+            ? "Coba kata kunci lain atau kurangi filter pencarianmu."
             : page === "dicari"
-              ? "Belum ada permintaan"
-              : "Belum ada barang yang sesuai"}
-        </h3>
-        {(page === "home" || page === "dicari") &&
-        (q || cat || area || grade || floor || ceiling) ? (
-          <button onClick={reset}>Reset filter</button>
-        ) : (
-          <a href="#home">
-            Jelajahi katalog <ArrowRight />
-          </a>
-        )}
-      </div>
-    );
+              ? "Jadilah yang pertama mengajukan permintaan di sini."
+              : undefined
+      }
+      onReset={catalog && !browsing ? reset : undefined}
+      emptyLink={
+        page === "home"
+          ? !browsing
+            ? { href: "#cari", title: "Buat permintaan" }
+            : { href: "#jual", title: "Pasang iklan" }
+          : undefined
+      }
+    />
+  );
   const postTitle = (p: Post) => (
     <div className="flex items-center gap-3">
       <img className="thumb" src={photo(p.photos[0])} alt="" />
@@ -552,13 +584,15 @@ export default function App({
       return;
     }
     // Open synchronously from the click so a browser does not suppress the tab after the RPC.
-    if (busy) return;
+    if (locked.current) return;
     const tab = window.open("about:blank", "_blank");
     if (tab) {
       tab.opener = null;
       tab.document.title = "UnLoved";
       tab.document.body.textContent = "Menyiapkan WhatsApp…";
     }
+    locked.current = true;
+    epoch.current++;
     setBusy(true);
     message("");
     try {
@@ -597,7 +631,14 @@ export default function App({
       setWa({ post: p.id, draft, code, link });
       if (tab && !tab.closed) tab.location.replace(link);
       else message("Tab baru diblokir. Gunakan tautan Buka WhatsApp di bawah.");
-      setDb(await api<Market>("read"));
+      try {
+        setDb(await api<Market>("read"));
+        lastRead.current = Date.now();
+      } catch {
+        message(
+          "Tautan WhatsApp siap. Daftar aktivitas belum diperbarui. Muat ulang untuk melihatnya.",
+        );
+      }
     } catch (err) {
       try {
         if (tab && !tab.closed && tab.location.href === "about:blank")
@@ -605,6 +646,7 @@ export default function App({
       } catch {}
       message(err instanceof Error ? err.message : "Kontak tidak tersedia.");
     } finally {
+      locked.current = false;
       setBusy(false);
     }
   };
@@ -617,59 +659,12 @@ export default function App({
       live.some((p) => p.id === d.post),
   );
   const featured = promo ? post(promo.post) : undefined;
-  const keywords = q
-    .trim()
-    .toLocaleLowerCase("id-ID")
-    .split(/\s+/)
-    .filter(Boolean);
-  const relevance = (p: Post) =>
-    keywords.reduce(
-      (sum, word) =>
-        sum +
-        (p.title.toLowerCase().includes(word)
-          ? 5
-          : p.category.toLowerCase().includes(word)
-            ? 3
-            : 1),
-      0,
-    );
-  const list = live
-    .filter(
-      (p) =>
-        p.kind === (page === "dicari" ? "cari" : "jual") &&
-        keywords.every((word) =>
-          [p.title, p.description, p.category, p.area, name(p.seller)]
-            .join(" ")
-            .toLowerCase()
-            .includes(word),
-        ) &&
-        (!cat || p.category === cat) &&
-        (!area || p.area === area) &&
-        (!grade || grade === p.quality) &&
-        (!floor || p.price >= +floor) &&
-        (!ceiling || p.price <= +ceiling),
-    )
-    .sort((a, b) =>
-      sort === "Relevansi"
-        ? relevance(b) - relevance(a) || when(b.bumped) - when(a.bumped)
-        : sort === "Kecamatan saya" && me?.area
-          ? Number(b.area === me.area) - Number(a.area === me.area) ||
-            when(b.bumped) - when(a.bumped)
-          : sort === "Termurah"
-            ? a.price - b.price
-            : sort === "Termahal"
-              ? b.price - a.price
-              : when(b.bumped) - when(a.bumped),
-    );
   const reset = () => {
     lastGrid.current = null;
     setLimit(8);
     search("");
     setCat("");
-    locate("");
-    setGrade("");
-    min("");
-    max("");
+    setSelection({ area: "", grade: "", floor: "", ceiling: "" });
     setSort("Terbaru");
   };
   const salesOf = (key: string) => sales.filter((s) => s.seller === key);
@@ -679,7 +674,9 @@ export default function App({
   const own = !!me && item?.seller === me.id;
   let body: ReactNode = (
     <Panel>
-      Halaman tidak ditemukan. <a href="#home">Kembali ke beranda</a>
+      <h1>Halaman tidak ditemukan</h1>
+      <p>Tautan mungkin sudah kedaluwarsa atau iklan tidak tersedia.</p>
+      <a href="#home">Kembali ke beranda</a>
     </Panel>
   );
   const wanted = page === "dicari";
@@ -687,67 +684,72 @@ export default function App({
   const listings = live.filter(
     (p) => p.kind === "jual" && status(p) === "active",
   );
+  const results = (choice: Selection) =>
+    catalogResults(live, name, {
+      q,
+      cat,
+      sort,
+      ...choice,
+      kind: wanted ? "cari" : "jual",
+      myArea: me?.area,
+    });
+  const list = catalog || q.trim() ? results(selection) : [];
+  const showResults = () => {
+    lastGrid.current = null;
+    setLimit(8);
+    if (!catalog) nav("home");
+    else requestAnimationFrame(jumpToCatalog);
+  };
+  const chooseCategory = (value: string) => {
+    setCat(value);
+    showResults();
+  };
   const searchBar = (
-    <form
-      className="catalog-search"
-      role="search"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (catalog) jumpToCatalog();
-        else nav("home");
+    <CatalogSearch
+      key={page}
+      query={q}
+      area={area}
+      wanted={wanted}
+      results={list}
+      onQuery={(value) => {
+        lastGrid.current = null;
+        setLimit(8);
+        search(value);
       }}
-    >
-      <button aria-label="Jalankan pencarian">
-        <Search />
-      </button>
-      <input
-        type="search"
-        aria-label="Cari"
-        placeholder={wanted ? "Cari permintaan" : "Cari barang, penjual…"}
-        value={q}
-        onChange={(e) => {
-          lastGrid.current = null;
-          setLimit(8);
-          search(e.target.value);
-        }}
-      />
-      <label className="location-choice">
-        <MapPin />
-        <span>{area || "Banyumas"}</span>
-        <ChevronDown />
-        <select
-          aria-label="Lokasi pencarian"
-          value={area}
-          onChange={(e) => {
-            lastGrid.current = null;
-            locate(e.target.value);
-            setLimit(8);
-            if (!catalog) nav("home");
-            else requestAnimationFrame(jumpToCatalog);
-          }}
-        >
-          <option value="">Semua Banyumas</option>
-          {options(areas)}
-        </select>
-      </label>
-    </form>
+      onArea={(value) => {
+        setSelection({ ...selection, area: value });
+        showResults();
+      }}
+      onSubmit={showResults}
+      onPick={(p) => {
+        lastGrid.current = {
+          route: wanted ? "dicari" : "home",
+          top: catalog ? window.scrollY : 0,
+          limit,
+        };
+        nav("barang/" + p.id);
+      }}
+    />
   );
   if (catalog) {
+    const examples = visible.filter((p) => isExample(p) && p.kind === "jual");
     const promoted = !wanted && featured;
-    const browsing = !q.trim() && !area && !cat && !floor && !ceiling && !grade;
-    const showHero = !wanted && !promoted && !q.trim();
+    const showHero = !wanted && !promoted && browsing;
 
     const filters = [area, grade, floor || ceiling].filter(Boolean).length;
     body = (
       <>
         {showHero ? (
-          <Hero rows={listings} />
+          <Hero
+            rows={examples.length ? examples : listings}
+            choose={chooseCategory}
+          />
         ) : (
           <h1 className="sr-only">
             {wanted ? "Permintaan" : "Barang preloved"} Banyumas
           </h1>
         )}
-        {promoted && !q.trim() && (
+        {promoted && browsing && (
           <section className="paid-banner">
             <img
               alt={promoted.title}
@@ -771,7 +773,7 @@ export default function App({
           <div className="request-intro">
             <div>
               <h2>Dicari warga</h2>
-              <p>Tawarkan barang yang Anda miliki atau ajukan permintaan.</p>
+              <p>Butuh barang tertentu? Beri tahu warga Banyumas.</p>
             </div>
             <button className="primary" onClick={() => requireLogin("cari")}>
               <Plus />
@@ -779,14 +781,7 @@ export default function App({
             </button>
           </div>
         )}
-        <Categories
-          cat={cat}
-          choose={(value) => {
-            setCat(value);
-            setLimit(8);
-            requestAnimationFrame(jumpToCatalog);
-          }}
-        />
+        <Categories cat={cat} choose={chooseCategory} />
         <div id="catalog-head" className="catalog-head">
           <h2 className="catalog-count">
             {wanted ? (
@@ -816,9 +811,9 @@ export default function App({
             </button>
             <button
               className="filter-btn"
-              aria-controls="filters"
+              aria-haspopup="dialog"
               aria-expanded={filterOpen}
-              onClick={() => showFilters(!filterOpen)}
+              onClick={() => showFilters(true)}
             >
               <SlidersHorizontal />
               Filter{filters > 0 && <span className="counter">{filters}</span>}
@@ -842,66 +837,26 @@ export default function App({
             </label>
           </div>
         </div>
-        <section id="filters" className="filter-panel" hidden={!filterOpen}>
-          <div className="filters">
-            <label>
-              Kecamatan
-              <select
-                aria-label="Kecamatan"
-                value={area}
-                onChange={(e) => locate(e.target.value)}
-              >
-                <option value="">Semua kecamatan</option>
-                {options(areas)}
-              </select>
-            </label>
-            <label>
-              Kondisi
-              <select
-                aria-label="Kondisi"
-                value={grade}
-                onChange={(e) => setGrade(e.target.value)}
-              >
-                <option value="">Semua kondisi</option>
-                {options(quality)}
-              </select>
-            </label>
-            <label>
-              Harga minimum
-              <input
-                type="number"
-                min={0}
-                placeholder="Rp 0"
-                value={floor}
-                onChange={(e) => min(e.target.value)}
-              />
-            </label>
-            <label>
-              Harga maksimum
-              <input
-                type="number"
-                min={0}
-                placeholder="Tanpa batas"
-                value={ceiling}
-                onChange={(e) => max(e.target.value)}
-              />
-            </label>
-          </div>
-          <div className="filter-actions">
-            {floor && ceiling && +floor > +ceiling && (
-              <small role="alert">Harga minimum melebihi harga maksimum.</small>
-            )}
-            <button onClick={reset}>Reset filter</button>
-            <button className="primary" onClick={() => showFilters(false)}>
-              Lihat hasil
-            </button>
-          </div>
-        </section>
-        {!filterOpen && !browsing && (
+        {filterOpen && (
+          <CatalogFilters
+            initial={selection}
+            count={(choice) => results(choice).length}
+            dismiss={() => showFilters(false)}
+            apply={(choice) => {
+              setSelection(choice);
+              showFilters(false);
+              showResults();
+            }}
+          />
+        )}
+        {!browsing && (
           <div className="active-filters">
             {q.trim() && (
-              <button onClick={() => search("")}>
-                “{q}” <X />
+              <button
+                aria-label={"Hapus pencarian “" + q + "”"}
+                onClick={() => search("")}
+              >
+                <span className="query-value">“{q}”</span> <X />
               </button>
             )}
             {cat && (
@@ -911,13 +866,13 @@ export default function App({
               </button>
             )}
             {area && (
-              <button onClick={() => locate("")}>
+              <button onClick={() => setSelection({ ...selection, area: "" })}>
                 {area}
                 <X />
               </button>
             )}
             {grade && (
-              <button onClick={() => setGrade("")}>
+              <button onClick={() => setSelection({ ...selection, grade: "" })}>
                 {grade}
                 <X />
               </button>
@@ -925,17 +880,47 @@ export default function App({
             {(floor || ceiling) && (
               <button
                 onClick={() => {
-                  min("");
-                  max("");
+                  setSelection({ ...selection, floor: "", ceiling: "" });
                 }}
               >
                 {rupiah(+floor)} – {ceiling ? rupiah(+ceiling) : "Tanpa batas"}
                 <X />
               </button>
             )}
+            {filters + Number(!!cat) + Number(!!q.trim()) > 1 &&
+              list.length > 0 && (
+                <button className="clear-all" onClick={reset}>
+                  Hapus semua
+                </button>
+              )}
           </div>
         )}
-        {grid(list.slice(0, limit))}
+        {!wanted && browsing && list.length > 0 && list.length <= 2 ? (
+          <div className="short-catalog">
+            {grid(list)}
+            <aside className="request-link">
+              <img
+                alt=""
+                src="/mascot/megaphone.png"
+                loading="lazy"
+                width={176}
+                height={176}
+              />
+              <div>
+                <h3>Belum ketemu?</h3>
+                <p>
+                  Tulis barang dan anggaranmu. Warga Banyumas yang punya
+                  barangnya bisa menghubungimu.
+                </p>
+                <a href="#cari">
+                  Buat permintaan <ArrowRight size={16} />
+                </a>
+              </div>
+            </aside>
+          </div>
+        ) : (
+          grid(list.slice(0, limit))
+        )}
         {list.length > limit && (
           <button className="more-items" onClick={() => setLimit(limit + 8)}>
             Lihat lainnya <ChevronDown />
@@ -944,6 +929,16 @@ export default function App({
         {!wanted && browsing && (
           <>
             <LocalShops rows={listings} members={members} sales={sales} />
+            {examples.length > 0 && (
+              <details className="examples">
+                <summary>Lihat {examples.length} contoh iklan</summary>
+                <p>
+                  Contoh ini menunjukkan cara menulis iklan. Barang tidak
+                  dijual.
+                </p>
+                {grid(examples)}
+              </details>
+            )}
             <HowItWorks />
           </>
         )}
@@ -953,24 +948,16 @@ export default function App({
   else if (page === "favorit")
     body = (
       <>
-        <h1>{me ? "Favorit saya" : "Favorit tamu di perangkat ini"}</h1>
+        <h1>Favorit saya</h1>
         <p>
           {me
-            ? "Tersimpan di akun Anda dan dapat dibuka dari perangkat lain."
-            : "Favorit tamu disimpan di browser ini. Setelah masuk, Anda akan melihat favorit akun sendiri."}
+            ? "Favorit tersimpan di akunmu dan bisa dibuka dari perangkat lain."
+            : "Favorit tamu hanya tersimpan di browser ini. Saat masuk, kamu akan melihat favorit akunmu."}
         </p>
-        {grid(
-          saved
-            .map((id) => post(id))
-            .filter(
-              (p): p is Post =>
-                !!p &&
-                ["active", "reserved", "sold"].includes(status(p)) &&
-                !person(p.seller)?.suspended,
-            ),
-        )}
+        {(!saved.length || saved.some(canShowSaved)) &&
+          grid(saved.filter(canShowSaved).map((key) => post(key)!))}
         {saved
-          .filter((id) => !post(id))
+          .filter((key) => !canShowSaved(key))
           .map((id) => (
             <Panel key={id}>
               <p>Iklan ini sudah tidak tersedia.</p>
@@ -979,7 +966,24 @@ export default function App({
           ))}
       </>
     );
-  else if (!me && !["toko", "barang"].includes(page)) {
+  else if (
+    !me &&
+    [
+      "login",
+      "daftar",
+      "sandi",
+      "profil",
+      "milik",
+      "jual",
+      "edit",
+      "cari",
+      "mengikuti",
+      "aktivitas",
+      "admin",
+      "notifikasi",
+      "ulasan",
+    ].includes(page)
+  ) {
     const next =
       page === "login" || page === "daftar"
         ? id === "admin"
@@ -992,7 +996,7 @@ export default function App({
         : page === "sandi"
           ? "profil"
           : path;
-    body = <Access google={google} brand={config.brand} next={next} />;
+    body = <Access brand={config.brand} next={next} />;
   } else if (me && ["login", "daftar", "sandi"].includes(page)) {
     body = (
       <Panel>
@@ -1014,6 +1018,18 @@ export default function App({
       </Panel>
     );
   } else if (page === "barang" && item) {
+    const example = isExample(item);
+    const returnTo = origin || (item.kind === "jual" ? "home" : "dicari");
+    const returnLabel =
+      (
+        {
+          home: "katalog",
+          dicari: "permintaan",
+          favorit: "favorit",
+          toko: "toko",
+          mengikuti: "toko yang diikuti",
+        } as Record<string, string>
+      )[returnTo.split("/")[0]] || "daftar";
     const others = listings.filter((p) => p.id !== id);
     const shopRows = others.filter((p) => p.seller === item.seller).slice(0, 4);
     const similar = others
@@ -1021,20 +1037,28 @@ export default function App({
       .slice(0, 4);
     body = (
       <>
-        <a
-          className="go-back"
-          href={item.kind === "jual" ? "#home" : "#dicari"}
-        >
+        <a className="go-back" href={"#" + returnTo}>
           <ArrowLeft />
-          Kembali ke {item.kind === "jual" ? "katalog" : "permintaan"}
+          Kembali ke {returnLabel}
         </a>
         <div className="product-view">
           <Gallery item={item} key={id} />
           <Panel>
             <div className="line">
-              <small>
-                {statuses[status(item)]} · {item.category}
-              </small>
+              <div className="item-status">
+                <span
+                  className={
+                    !example && status(item) === "active" ? "available" : ""
+                  }
+                >
+                  {example
+                    ? "Contoh iklan"
+                    : item.kind === "cari" && status(item) === "active"
+                      ? "Dicari"
+                      : statuses[status(item)]}
+                </span>
+                {item.category}
+              </div>
               <div className="social-actions">
                 <Share title={item.title} />
                 {favorite(item)}
@@ -1042,40 +1066,72 @@ export default function App({
             </div>
             <h1>{item.title}</h1>
             <h2>
-              {rupiah(item.price)}{" "}
-              {item.negotiable && <span className="nego">Bisa nego</span>}
+              {item.price ? rupiah(item.price) : "Gratis"}{" "}
+              {item.negotiable && !!item.price && (
+                <span className="nego">Bisa nego</span>
+              )}
             </h2>
-            <p className="item-meta">
-              <MapPin />
-              {item.area} · {item.quality}
-              {item.kind === "jual" && item.stock > 0
-                ? " · Stok " + item.stock + " unit"
-                : ""}
-            </p>
+            <dl className="product-facts">
+              <div>
+                <dt>
+                  <MapPin />
+                  Lokasi
+                </dt>
+                <dd>{item.area}</dd>
+              </div>
+              <div>
+                <dt>
+                  <Tag />
+                  Kondisi
+                </dt>
+                <dd>{item.quality}</dd>
+              </div>
+              {item.kind === "jual" && item.stock > 0 && (
+                <div>
+                  <dt>
+                    <Package />
+                    Stok
+                  </dt>
+                  <dd>{item.stock} unit</dd>
+                </div>
+              )}
+            </dl>
 
-            <a className="seller-link" href={"#toko/" + item.seller}>
-              {person(item.seller) && <Avatar person={person(item.seller)!} />}
-              <span>
-                <small>
-                  {item.kind === "jual" ? "Penjual" : "Pencari barang"}
-                </small>
-                {name(item.seller)}
-                <Rating reviews={salesOf(item.seller).filter((s) => s.stars)} />
-              </span>
-              <ArrowUpRight />
-            </a>
-            {own ? (
+            {!example && (
+              <a className="seller-link" href={"#toko/" + item.seller}>
+                {person(item.seller) && (
+                  <Avatar person={person(item.seller)!} />
+                )}
+                <span>
+                  <small>
+                    {item.kind === "jual" ? "Penjual" : "Pencari barang"}
+                  </small>
+                  {name(item.seller)}
+                  <Rating
+                    reviews={salesOf(item.seller).filter((s) => s.stars)}
+                  />
+                </span>
+                <ArrowUpRight />
+              </a>
+            )}
+            {example ? (
+              <p className="note">Ini contoh iklan. Barang ini tidak dijual.</p>
+            ) : own ? (
               <div className="actions">
                 <a href="#milik">Kelola iklan</a>
                 {["pending", "active", "revision"].includes(item.status) && (
                   <a href={"#edit/" + id}>Edit produk</a>
                 )}
               </div>
+            ) : item.contactable === false && status(item) === "active" ? (
+              <p className="note">
+                Chat tersedia setelah pemilik iklan memverifikasi WhatsApp.
+              </p>
             ) : (
               status(item) === "active" && (
                 <div className="contact-bar">
                   <a
-                    href={item.kind === "jual" ? "#home" : "#dicari"}
+                    href={"#" + returnTo}
                     aria-label="Kembali ke daftar barang"
                   >
                     <ArrowLeft />
@@ -1090,16 +1146,6 @@ export default function App({
                 </div>
               )
             )}
-            {!own &&
-              item.photos.some((key) =>
-                key.startsWith("https://images.unsplash.com/"),
-              ) &&
-              status(item) === "active" && (
-                <small className="block mt-2">
-                  Produk contoh. Jika nomor masih fiktif, WhatsApp akan meminta
-                  Anda memilih penerima. Pesan tidak dikirim otomatis.
-                </small>
-              )}
             {wa?.post === item.id && (
               <div className="note">
                 <Code
@@ -1148,13 +1194,13 @@ export default function App({
                   <p>{s.review}</p>
                 </div>
               ))}
-            {!own && me && !me.verified_at && (
+            {!example && !own && me && !me.verified_at && (
               <a href={"#profil/" + id}>Verifikasi WhatsApp untuk melapor →</a>
             )}
-            {!own && me?.verified_at && (
+            {!example && !own && me?.verified_at && (
               <ReportForm id={id} flags={db.flags} myId={me.id} act={act} />
             )}
-            {!own && !me && (
+            {!example && !own && !me && (
               <button
                 className="text-btn report-login"
                 onClick={() => requireLogin(path)}
@@ -1235,11 +1281,17 @@ export default function App({
             <div className="line">
               <button
                 className={related(id, "follow") ? "" : "primary"}
-                onClick={() => act("follow", { target: id })}
+                onClick={() =>
+                  act("follow", { target: id, enabled: !related(id, "follow") })
+                }
               >
                 {related(id, "follow") ? "Berhenti mengikuti" : "Ikuti"}
               </button>
-              <button onClick={() => act("block", { target: id })}>
+              <button
+                onClick={() =>
+                  act("block", { target: id, enabled: !related(id, "block") })
+                }
+              >
                 {related(id, "block") ? "Buka blokir" : "Blokir"}
               </button>
             </div>
@@ -1309,7 +1361,11 @@ export default function App({
             followed.map((f) => (
               <div key={f.target} className="line">
                 <a href={"#toko/" + f.target}>{name(f.target)}</a>
-                <button onClick={() => act("follow", { target: f.target })}>
+                <button
+                  onClick={() =>
+                    act("follow", { target: f.target, enabled: false })
+                  }
+                >
                   Berhenti mengikuti
                 </button>
               </div>
@@ -1560,8 +1616,10 @@ export default function App({
       storeDrafts(all);
       try {
         localStorage.setItem("ul-drafts-v2", JSON.stringify(all));
+        return true;
       } catch {
-        if (values) message("Penyimpanan browser tidak tersedia.");
+        if (values) message("Draf hanya tersimpan selama halaman ini terbuka.");
+        return false;
       }
     };
     body =
@@ -1592,6 +1650,36 @@ export default function App({
             onSubmit={submit((d) =>
               run(
                 async () => {
+                  d.title = d.title.trim();
+                  d.description = d.description.trim();
+                  if (d.title.length < 3 || d.description.length < 10)
+                    throw Error(
+                      "Tulis nama minimal 3 karakter dan deskripsi minimal 10 karakter tanpa spasi di awal atau akhir.",
+                    );
+                  if (
+                    /https?:\/\/|www\.|wa\.me|t\.me\/|chat\.whatsapp|(?:^|[^0-9])(?:\+?62|0)[ .-]*8(?:[ .-]*[0-9]){8,11}(?:[^0-9]|$)/i.test(
+                      d.title + " " + d.description,
+                    )
+                  )
+                    throw Error("Hapus tautan dan nomor telepon dari iklan.");
+                  if (
+                    edit &&
+                    ads.some(
+                      (a) =>
+                        a.post === edit.id &&
+                        (a.state === "pending" ||
+                          (a.state === "live" && when(a.ends) > now)),
+                    ) &&
+                    (d.title !== edit.title ||
+                      d.description !== edit.description ||
+                      d.category !== edit.category ||
+                      Number(d.price) < 1000 ||
+                      slots.current) &&
+                    !confirm(
+                      "Perubahan ini dapat menghentikan promosi dan mengirim iklan untuk ditinjau ulang. Lanjutkan?",
+                    )
+                  )
+                    throw Error("Perubahan dibatalkan.");
                   const photos = wants
                     ? []
                     : await resolvePhotos(
@@ -1639,13 +1727,27 @@ export default function App({
             <div className="grid gap-3 sm:grid-cols-2">
               <label>
                 Kategori
-                <select name="category" defaultValue={defaults?.category}>
+                <select
+                  name="category"
+                  required
+                  defaultValue={defaults?.category || ""}
+                >
+                  <option value="" disabled>
+                    Pilih kategori
+                  </option>
                   {options(cats)}
                 </select>
               </label>
               <label>
                 Kondisi
-                <select name="quality" defaultValue={defaults?.quality}>
+                <select
+                  name="quality"
+                  required
+                  defaultValue={defaults?.quality || ""}
+                >
+                  <option value="" disabled>
+                    Pilih kondisi
+                  </option>
                   {options(quality)}
                 </select>
               </label>
@@ -1717,16 +1819,18 @@ export default function App({
             <>
               <button
                 onClick={() => {
-                  persistDraft(
-                    Object.fromEntries(
-                      new FormData(
-                        document.querySelector<HTMLFormElement>("#listing")!,
-                      ),
-                    ) as Record<string, string>,
-                  );
-                  message(
-                    "Draf teks tersimpan di perangkat ini. Pilih ulang foto saat mengirim.",
-                  );
+                  if (
+                    persistDraft(
+                      Object.fromEntries(
+                        new FormData(
+                          document.querySelector<HTMLFormElement>("#listing")!,
+                        ),
+                      ) as Record<string, string>,
+                    )
+                  )
+                    message(
+                      "Draf teks tersimpan di perangkat ini. Pilih ulang foto saat mengirim.",
+                    );
                 }}
               >
                 Simpan draf teks
@@ -1827,7 +1931,18 @@ export default function App({
                 ].includes(st) && (
                   <button
                     onClick={() => {
-                      if (confirm("Arsipkan iklan ini?"))
+                      if (
+                        confirm(
+                          ads.some(
+                            (a) =>
+                              a.post === key &&
+                              (a.state === "pending" ||
+                                (a.state === "live" && when(a.ends) > now)),
+                          )
+                            ? "Arsipkan iklan dan hentikan promosinya? Laporan transfer yang belum selesai tetap perlu diperiksa admin."
+                            : "Arsipkan iklan ini?",
+                        )
+                      )
                         act("archive", { id: key });
                     }}
                   >
@@ -1836,14 +1951,20 @@ export default function App({
                 )}
               </div>
               {st === "active" && (
-                <details>
+                <details key={p.revision}>
                   <summary>Ubah harga</summary>
                   <form
                     onSubmit={submit((d) =>
-                      act("price", { id: key, price: d.price }),
+                      act("price", {
+                        id: key,
+                        price: d.price,
+                        revision: p.revision,
+                      }),
                     )}
                   >
                     <input
+                      aria-label="Harga baru per unit (Rp)"
+                      max={999999999999}
                       name="price"
                       type="number"
                       required
@@ -2170,16 +2291,22 @@ export default function App({
                   ),
                 )}
               >
-                <select name="stars" required defaultValue="">
-                  <option value="">Beri bintang</option>
-                  {options(["5", "4", "3", "2", "1"])}
-                </select>
-                <textarea
-                  name="review"
-                  required
-                  maxLength={600}
-                  placeholder="Bagaimana pengalaman Anda?"
-                />
+                <label>
+                  Penilaian (1–5 bintang)
+                  <select name="stars" required defaultValue="">
+                    <option value="">Beri bintang</option>
+                    {options(["5", "4", "3", "2", "1"])}
+                  </select>
+                </label>
+                <label>
+                  Ulasan pembelian
+                  <textarea
+                    name="review"
+                    required
+                    maxLength={600}
+                    placeholder="Bagaimana pengalaman Anda?"
+                  />
+                </label>
                 <button>Kirim ulasan</button>
                 <a href="#aktivitas">Lewati ulasan</a>
               </form>
@@ -2230,8 +2357,18 @@ export default function App({
     );
   return (
     <>
+      <button
+        className="skip-link"
+        onClick={() => {
+          main.current?.focus();
+          main.current?.scrollIntoView();
+        }}
+      >
+        Langsung ke konten
+      </button>
       <SiteHeader
         searchBar={searchBar}
+        savedCount={saved.length}
         me={me}
         brand={config.brand}
         {...accountProps}
@@ -2243,7 +2380,11 @@ export default function App({
           )
         }
       />
-      <main className={"view-" + page.replace(/[^a-z]/gi, "")}>
+      <main
+        ref={main}
+        tabIndex={-1}
+        className={"view-" + page.replace(/[^a-z]/gi, "")}
+      >
         {msg && (
           <div className="alert" role="status">
             {msg}
@@ -2256,7 +2397,11 @@ export default function App({
             </button>
           </div>
         )}
-        {busy && <div className="alert">Memproses…</div>}
+        {busy && (
+          <div className="alert" role="status">
+            Memproses…
+          </div>
+        )}
         <fieldset disabled={busy} key={path}>
           {body}
         </fieldset>

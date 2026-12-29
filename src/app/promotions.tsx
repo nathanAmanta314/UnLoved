@@ -31,6 +31,8 @@ function BannerFile({ required = false }: { required?: boolean }) {
     </label>
   );
 }
+export const needsReview = (ad: Ad) =>
+  ad.state === "stopped" && !!ad.claimed_at && !ad.paid_at && !ad.reviewed_at;
 function status(ad: Ad, now: number) {
   if (ad.state === "live" && Date.parse(ad.ends) <= now) return "Selesai";
   return (
@@ -62,6 +64,15 @@ function Info({ ad, now }: { ad: Ad; now: number }) {
           Pembayaran dikonfirmasi {date(ad.paid_at)}
           {ad.state === "live" ? " · Akhir tayang " + date(ad.ends) : ""}
         </p>
+      )}
+      {needsReview(ad) && (
+        <p>
+          <strong>Transfer perlu diperiksa.</strong> Promosi terhenti. Jangan
+          transfer lagi. Hasil pemeriksaan akan muncul di sini.
+        </p>
+      )}
+      {ad.reviewed_at && (
+        <p>Pemeriksaan selesai pada {date(ad.reviewed_at)}.</p>
       )}
       {ad.note && <p>Catatan admin · {ad.note}</p>}
       {ad.ig_link && (
@@ -218,6 +229,7 @@ export function SellerPromo({
                         void send("claim_payment", {
                           id: post.id,
                           target: ad.id,
+                          due_at: ad.due_at,
                         });
                     }}
                   >
@@ -302,6 +314,35 @@ export function AdminPromo({
           }
         />
       </a>
+      {needsReview(ad) &&
+        (db.me?.id === post.seller ? (
+          <p>Perlu pemeriksaan pengelola lain.</p>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const note = new FormData(e.currentTarget).get("note");
+              if (
+                confirm(
+                  "Sudah mencocokkan mutasi dan menyelesaikan tindak lanjut dengan penjual?",
+                )
+              )
+                void send("review_stopped", { ...data, note });
+            }}
+          >
+            <p>
+              Cek mutasi {ad.bank} · {ad.account_no} · {ad.beneficiary} untuk
+              laporan {new Date(ad.claimed_at!).toLocaleString("id-ID")}.
+              Selesaikan tindak lanjut dengan penjual sebelum menutup kasus.
+              Aplikasi tidak mengirim uang.
+            </p>
+            <label>
+              Hasil untuk penjual, tanpa data rekening
+              <textarea name="note" minLength={5} maxLength={300} required />
+            </label>
+            <button>Simpan hasil pemeriksaan</button>
+          </form>
+        ))}
       {ad.state === "pending" &&
         (db.me?.id === post.seller ? (
           <p>Perlu pemeriksaan pengelola lain.</p>

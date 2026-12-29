@@ -43,6 +43,12 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      "supabase/migrations/20261228112916_marketplace_consistency.sql",
+      "utf8",
+    ),
+  );
   const [s, b, a, x] = Array.from({ length: 4 }, () => randomUUID());
   const run = async (str, ...args) => (await db.query(str, args)).rows[0];
   const api = async (op, data = {}) => {
@@ -128,6 +134,52 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   p.setDefaultTimeout(10000);
   const errs = [];
   p.on("pageerror", (e) => errs.push(e.message));
+  let failRead = false;
+  const layout = async (name) => {
+    const widths = process.env.AUDIT_UI
+      ? [320, 375, 390, 768, 1024, 1280, 1440, 1920]
+      : [320, 390];
+    if (process.env.AUDIT_UI && !(await p.evaluate(() => !!window.axe)))
+      await p.addScriptTag({ path: "node_modules/axe-core/axe.min.js" });
+    for (const width of widths) {
+      await p.setViewportSize({ width, height: 850 });
+      await p.evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          ),
+      );
+      const extra = await p.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      );
+      assert.equal(extra, 0, name + " overflow at " + width);
+      if (process.env.AUDIT_UI && [390, 1440].includes(width)) {
+        const violations = await p.evaluate(async () =>
+          (
+            await window.axe.run({
+              runOnly: {
+                type: "tag",
+                values: [
+                  "wcag2a",
+                  "wcag2aa",
+                  "wcag21a",
+                  "wcag21aa",
+                  "wcag22aa",
+                ],
+              },
+            })
+          ).violations.map((v) => [
+            v.id,
+            v.nodes.length,
+            v.nodes.slice(0, 2).map((n) => n.target.join(" ")),
+          ]),
+        );
+        if (violations.length) errs.push([name, width, violations]);
+      }
+    }
+    await p.setViewportSize({ width: 390, height: 850 });
+    console.log("Layout", name, widths.length);
+  };
   // Keep all browser writes in PGlite. Never send chats or publish ads from this test.
   await p.context().route("**/*", (route) => {
     const url = new URL(route.request().url());
@@ -137,11 +189,22 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await p.route("**/rest/v1/rpc/unloved_v2", async (r) => {
     try {
       const { op, data } = r.request().postDataJSON();
+      if (failRead && op === "read") {
+        failRead = false;
+        await r.fulfill({
+          status: 500,
+          json: { code: "XX000", message: "internal_db_info" },
+        });
+        return;
+      }
       const result = await api(op, data);
       await r.fulfill({ status: 200, json: result });
     } catch (e) {
       console.log(e.message);
-      await r.fulfill({ status: 400, json: { message: e.message } });
+      await r.fulfill({
+        status: 400,
+        json: { code: "P0001", message: e.message },
+      });
     }
   });
   await p.route("**/storage/v1/object/public/**", (r) =>
@@ -182,15 +245,87 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
     await p.getByRole("button", { name: "Muat ulang" }).click();
     await p.getByText("Data diperbarui.").waitFor();
   }
+  await p.addInitScript(() => {
+    localStorage.setItem("ul-drafts-v2", "null");
+    localStorage.setItem("unloved-favorites-v2", "{}");
+  });
   await view();
   await p.locator(".alert button").click();
+  await p.locator(".skip-link").focus();
+  await p.keyboard.press("Enter");
+  assert(
+    await p.locator("main").evaluate((el) => el === document.activeElement),
+  );
+  await p.evaluate(() => {
+    location.hash = "tujuan-tidak-dikenal";
+  });
+  await p.getByRole("heading", { name: "Halaman tidak ditemukan" }).waitFor();
+  await click("Kembali ke beranda");
+  failRead = true;
+  await p.getByRole("button", { name: "Muat ulang" }).click();
+  await p.getByText(/Layanan sedang tidak dapat dihubungi/).waitFor();
+  assert(!(await p.getByText("internal_db_info").count()));
+  assert.equal(await p.locator(".card").count(), 1);
+  await p.locator(".alert button").click();
+  const filters = p.locator("#filters");
+  const filterButton = p.locator(".filter-btn");
+  await p.getByRole("button", { name: "Lihat semua kategori" }).click();
+  assert.equal(await p.locator("#category-list.expanded button").count(), 11);
+  await layout("semua-kategori");
+  await p.getByRole("button", { name: "Ringkas kategori" }).click();
+  await filterButton.click();
+  await filters.getByText("Sampai 100 rb").click();
+  assert.equal(await filters.locator(".primary span").textContent(), "0");
+  await layout("panel-filter");
+  await p.keyboard.press("Escape");
+  await filters.waitFor({ state: "detached" });
+  assert(await filterButton.evaluate((el) => document.activeElement === el));
+  assert.equal(await p.locator(".active-filters").count(), 0);
+  await filterButton.click();
+  assert.equal(await p.getByLabel("Harga maksimum").inputValue(), "");
+  await p.getByLabel("Harga minimum").fill("30000");
+  await p.getByLabel("Harga maksimum").fill("20000");
+  assert(await p.getByRole("button", { name: "Lihat hasil" }).isDisabled());
+  await p.getByText(/minimum melebihi/).waitFor();
+  await p.getByLabel("Harga minimum").fill("-5");
+  await p.getByText(/rupiah bulat/).waitFor();
+  await p.getByLabel("Harga minimum").fill("10.000");
+  await p.getByLabel("Harga maksimum").fill("1.000.000");
+  await filters.getByText("Rp10.000 – Rp1.000.000").waitFor();
+  await p.getByRole("button", { name: "Reset filter" }).first().click();
+  await filters.getByText("100–500 rb").click();
+  await filters.getByText("Baru", { exact: true }).click();
+  assert.equal(await filters.locator(".primary span").textContent(), "1");
+  await filters.locator(".primary").click();
+  assert.equal(await p.locator(".filter-btn .counter").textContent(), "2");
+  await filterButton.click();
+  await filters.getByText("Reset filter").click();
+  await filters.locator(".primary").click();
+  assert.equal(await p.locator(".active-filters").count(), 0);
+  await p.locator(".catalog-search input").fill("x".repeat(110));
+  await p.getByText(/Belum ada barang yang sesuai/).waitFor();
+  await layout("pencarian-panjang");
+  await click("Reset filter");
   await p.getByRole("button", { name: "Lihat katalog" }).click();
   await p.getByRole("button", { name: "Fashion", exact: true }).click();
   await p.getByLabel("Lokasi pencarian").selectOption({ label: "Kembaran" });
-  await p.locator(".catalog-search input").fill("Tas kulit");
+  const search = p.locator(".catalog-search input");
+  await search.fill("Tas kulit");
+  await p.locator("#search-matches").waitFor();
+  await layout("saran-pencarian");
+  await search.press("ArrowDown");
+  assert.equal(await search.getAttribute("aria-activedescendant"), "match-0");
+  await search.press("Enter");
+  await p.locator(".product-view").waitFor();
+  await p.locator(".go-back").click();
+  await p.locator(".view-home").waitFor();
+  assert.equal(await search.inputValue(), "Tas kulit");
   assert.equal(await p.locator(".products .card").count(), 1);
   await p.locator(".card .heart").first().click();
+  await p.getByRole("link", { name: "Favorit, 1 tersimpan" }).waitFor();
   await p.locator('.utilities > a[href="#favorit"]').click();
+  await p.locator(".view-favorit .card").first().click();
+  await p.locator(".go-back[href='#favorit']").click();
   await p.locator(".view-favorit .card").first().click();
   await p.locator(".product-view .contact").click();
   await p.locator(".oauth").waitFor();
@@ -203,6 +338,7 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await view(a);
   await openMenu("admin/laporan");
   await p.getByText("test kasus").waitFor();
+  await layout("laporan");
   p.on("dialog", (d) => d.accept());
   await p.fill("[name=resolution]", "Penjelasan dari moderator");
   await click("Proses 1 laporan");
@@ -215,6 +351,7 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await openMenu("admin");
   await click("Pengaturan");
   await p.fill("[name=promo_phone]", "081234567896");
+  await layout("pengaturan");
   await p.fill("[name=ig_rate]", "20000");
   await click("Simpan");
   await p.getByText("Tersimpan.", { exact: false }).waitFor();
@@ -251,6 +388,8 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await view(a);
   await openMenu("admin");
   await click("Promosi");
+  await p.locator("[name=received]").waitFor();
+  await layout("mutasi");
   await p.fill("[name=received]", "35000");
   await p.fill("[name=transfer_ref]", "TEST-1234");
   await click("Dana cocok, tayangkan");
@@ -273,6 +412,7 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await p.fill("[name=price]", "240000");
   await click("Simpan perubahan");
   await p.getByText(/Stok 2 unit/).waitFor();
+  await layout("iklan");
   await click("Kontak masuk (1)");
   await click("Laporkan kontak");
   await p.fill("textarea[name=reason]", "Spam pesan berulang");
@@ -305,6 +445,8 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await p.evaluate((i) => (location.hash = "ulasan/" + i), sale.invite);
   await p.getByText("Barang sudah diterima").waitFor();
   await click("Barang sudah diterima");
+  await p.locator("select[name=stars]").waitFor();
+  await layout("ulasan");
   await p.selectOption("select[name=stars]", "5");
   await p.fill("textarea[name=review]", "Kondisi produk sesuai.");
   await click("Kirim ulasan");
@@ -327,7 +469,13 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
     window.open = () => null;
   });
   await p.getByRole("button", { name: "Foto 2", exact: true }).click();
-  await p.getByRole("button", { name: "Perbesar foto" }).click();
+  const zoom = p.getByRole("button", { name: "Perbesar foto" });
+  await zoom.press("ArrowLeft");
+  assert.equal(
+    await p.locator(".main-photo .image-count").textContent(),
+    "1 / 2",
+  );
+  await zoom.click();
   await p.locator("dialog[open]").waitFor();
   await p.keyboard.press("Escape");
   await click("Chat WhatsApp");
@@ -340,7 +488,11 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   assert(decodeURIComponent(link).includes("Kode kontak"));
   await view(s);
   await p.locator(".dock button").click();
+  await p.locator("#listing").waitFor();
+  await layout("jual");
   await p.fill("#listing [name=title]", "Kursi rotan");
+  await p.selectOption("#listing [name=category]", "Furnitur");
+  await p.selectOption("#listing [name=quality]", "Sangat Baik");
   await p.fill("#listing [name=price]", "100000");
   await p.fill("#listing [name=description]", "Masih sangat bagus dan kokoh");
   await p.setInputFiles("#listing input[type=file]", [
@@ -355,6 +507,11 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
       buffer: readFileSync("public/mascot/box.png"),
     },
   ]);
+  await p.fill("#listing [name=title]", "    ");
+  await click("Ajukan iklan");
+  await p.getByText(/Tulis nama minimal/).waitFor();
+  assert.equal(uploads, 1);
+  await p.fill("#listing [name=title]", "Kursi rotan");
   await click("Ajukan iklan");
   await p.getByText(/Ada dua foto yang sama/).waitFor();
   assert.equal(uploads, 1);
@@ -392,10 +549,48 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await view(x);
   await openMenu("profil");
   await p.getByText(/Nomor .* sudah terverifikasi/).waitFor();
+  await layout("profil");
   assert(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   );
   console.log("WhatsApp challenge and sender verification OK");
+  await db.exec("reset role");
+  await run(
+    "update unloved.ads set ends=now()-interval '1 hour' where state='live'",
+  );
+  await login(s);
+  const heldItem = (await api("read")).posts.find(
+    (t) => t.title === "Kursi rotan",
+  );
+  await api("promote", { id: heldItem.id, days: 1, design: false });
+  await login(a);
+  const bill = {
+    id: heldItem.id,
+    target: (await api("read")).ads.find((d) => d.post === heldItem.id).id,
+  };
+  await api("issue_invoice", bill);
+  await login(s);
+  await api("claim_payment", {
+    ...bill,
+    due_at: (await api("read")).ads.find((d) => d.id === bill.target).due_at,
+  });
+  await api("archive", { id: heldItem.id });
+  await view(a);
+  await openMenu("admin");
+  await click("Promosi");
+  await p.getByText("Transfer perlu diperiksa.").waitFor();
+  await layout("transfer-terhenti");
+  await p.getByLabel(/Hasil untuk penjual/).fill("Tindak lanjut sudah selesai");
+  await click("Simpan hasil pemeriksaan");
+  await p.getByText("Tindak lanjut sudah selesai", { exact: false }).waitFor();
+  const reviewed = (await api("read")).ads.find((d) => d.id === bill.target);
+  assert(
+    reviewed.reviewed_at && !reviewed.paid_at && reviewed.state === "stopped",
+  );
+  await view(s);
+  await click("Iklan saya");
+  await p.getByText("Tindak lanjut sudah selesai", { exact: false }).waitFor();
+  console.log("Interrupted payment report and review OK");
   assert.deepEqual(errs, []);
   console.log("Buyer, rating, following, mobile, WA target and draft OK");
 } finally {

@@ -51,6 +51,12 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      "supabase/migrations/20261228112916_marketplace_consistency.sql",
+      "utf8",
+    ),
+  );
   const [s, b, a, x] = Array.from({ length: 4 }, () => randomUUID());
   const run = async (str, ...args) => (await db.query(str, args)).rows[0];
   const api = async (op, data = {}) => {
@@ -213,7 +219,15 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   );
   await login(s);
   assert.equal((await api("read")).ads[0].account_no, "0123456789");
-  await api("claim_payment", invoice);
+  await assert.rejects(api("claim_payment", invoice), /Tagihan/);
+  await assert.rejects(
+    api("claim_payment", { ...invoice, due_at: "2020-01-01T00:00:00Z" }),
+    /Tagihan/,
+  );
+  await api("claim_payment", {
+    ...invoice,
+    due_at: (await api("read")).ads[0].due_at,
+  });
   await assert.rejects(api("cancel_promo", invoice));
   await login(a);
   await assert.rejects(
@@ -250,7 +264,9 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
 
   await login(s);
   await api("reserve", { id });
+  await assert.rejects(api("reserve", { id }), /Status pemesanan/);
   await api("release", { id });
+  await assert.rejects(api("release", { id }), /Status pemesanan/);
   const sellerView = await api("read");
   assert.equal(sellerView.contacts[0].code, undefined);
   assert(!JSON.stringify(sellerView.notices).includes(code));
@@ -262,7 +278,7 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
     }),
     /Kode tidak cocok/,
   );
-  await api("sold", { id, code });
+  await api("sold", { id, code, revision: 0 });
   const r = await api("read");
   assert.equal(r.ads.find((ad) => ad.id === promo.id).state, "stopped");
   let invite = r.sales[0].invite;
@@ -296,13 +312,24 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   const posted = await api("post", { ...item, title: "Jam tangan" });
   const second = posted.id;
   await assert.rejects(api("bump", { id: second }));
-  await api("price", { id: second, price: 140000 });
-  await api("block", { target: b });
+  await assert.rejects(api("price", { id: second, price: 140000 }), /berubah/);
+  await api("price", { id: second, price: 140000, revision: 0 });
+  await assert.rejects(
+    api("price", { id: second, price: 130000, revision: 0 }),
+    /berubah/,
+  );
+  await api("block", { target: b, enabled: true });
+  await api("block", { target: b, enabled: true });
   await login(b);
   await assert.rejects(api("contact", { id: second }));
   await login(s);
-  await api("block", { target: b });
-  await api("edit", { ...item, title: "Jam tangan baru", id: second });
+  await api("block", { target: b, enabled: false });
+  await api("edit", {
+    ...item,
+    title: "Jam tangan baru",
+    id: second,
+    revision: 1,
+  });
   await login(x);
   await api("read");
   await assert.rejects(api("approve", { id: second, revision: 0 }));
@@ -310,16 +337,31 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await login(b);
   const code2 = (await api("contact", { id: second })).code.slice(0, 8);
   await login(s);
-  await api("sold", { id: second, target: b, code: code2 });
+  await api("sold", { id: second, target: b, code: code2, revision: 2 });
   const oldLink = (await api("read")).sales.find(
     (q) => q.post === second,
   ).invite;
-  await api("correct", { id: second, target: b, code: code2 });
+  const correction = {
+    id: second,
+    target: b,
+    code: code2,
+    previous_invite: oldLink,
+  };
+  await api("correct", correction);
+  await assert.rejects(api("correct", correction), /berubah/);
   await login(b);
   await assert.rejects(api("confirm", { invite: oldLink }));
   await login(a);
   await login(s);
   await assert.rejects(api("post", { ...item, title: "Baru", photos: ["a"] }));
+  await assert.rejects(
+    api("post", {
+      ...item,
+      title: "Nama valid",
+      description: "\n\t     \n\t   ",
+    }),
+    /deskripsi/,
+  );
   const legacy = (await api("post", { ...item, title: "Foto lama" })).id;
   await db.exec("reset role");
   await run(
@@ -334,16 +376,20 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   };
   await login(b);
   await assert.rejects(api("edit", example));
+  await assert.rejects(api("contact", { id: legacy }), /contoh/);
   await login(s);
   await api("edit", { ...example, price: 39000, revision: 0 });
   const edited = (await api("read")).posts.find((p) => p.id === legacy);
   assert.equal(edited.status, "active");
   assert.equal(edited.price, 39000);
   await assert.rejects(api("edit", { ...example, revision: 0 }));
-  await assert.rejects(api("edit", { ...example, photos: ["bad"] }));
-  await api("edit", { ...example, title: "Revisi baru" });
+  await assert.rejects(
+    api("edit", { ...example, photos: ["bad"], revision: 1 }),
+  );
+  await api("edit", { ...example, title: "Revisi baru", revision: 1 });
   await api("edit", {
     ...example,
+    revision: 2,
     title: "Revisi kedua",
     photos: [...example.photos, "a"],
   });
@@ -362,7 +408,8 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   const codeA = (await api("contact", { id: legacy })).code.slice(0, 8);
   await login(b);
   const codeB = (await api("contact", { id: legacy })).code.slice(0, 8);
-  await api("follow", { target: s });
+  await api("follow", { target: s, enabled: true });
+  await api("follow", { target: s, enabled: true });
   await login(s);
   assert.equal(
     (await api("read")).members.find((m) => m.id === s).followers,
@@ -396,7 +443,11 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   };
   await api("issue_invoice", secondBill);
   await login(s);
-  await api("claim_payment", secondBill);
+  await api("claim_payment", {
+    ...secondBill,
+    due_at: (await api("read")).ads.find((d) => d.id === secondBill.target)
+      .due_at,
+  });
   await login(a);
   await assert.rejects(
     api("publish", { ...secondBill, received: 16000, transfer_ref: "test001" }),
@@ -423,12 +474,14 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   assert.equal(order.quantity, 2);
   assert.equal(partial.posts.find((p) => p.id === legacy).stock, 1);
   assert.equal(partial.ads.find((d) => d.post === legacy).state, "live");
-  await assert.rejects(api("sold", { id: legacy, code: codeB, target: b }));
+  await assert.rejects(
+    api("sold", { id: legacy, code: codeB, target: b, revision: 5 }),
+  );
   await assert.rejects(
     api("sold", { id: legacy, code: codeA, target: a, revision: 4 }),
   );
-  await api("price", { id: legacy, price: 90000 });
-  await api("sold", { id: legacy, code: codeA, target: a });
+  await api("price", { id: legacy, price: 90000, revision: 5 });
+  await api("sold", { id: legacy, code: codeA, target: a, revision: 6 });
   const soldOut = await api("read");
   assert.equal(soldOut.posts.find((p) => p.id === legacy).stock, 0);
   assert.equal(soldOut.ads.find((d) => d.post === legacy).state, "stopped");
@@ -522,7 +575,7 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
     (await api("read")).posts.find((p) => p.id === suspicious).status,
     "pending",
   );
-  const dis = (await api("post", { ...item, title: "Tas akhir", stock: 2 })).id;
+  const dis = (await api("post", { ...item, title: "Tas akhir", stock: 3 })).id;
   await login(b);
   // A fresh time window. An expired code may only be replaced by the buyer.
   await db.exec("reset role");
@@ -559,8 +612,38 @@ create view auth.mfa_amr_claims as select id session_id, coalesce(nullif(current
   await api("report", { id: dis, reason: "Nomor mencurigakan" });
   await login(s);
   await assert.rejects(api("sold", { id: dis, code: newCode, external: true }));
-  await api("sold", { id: dis, code: newCode });
-  await api("sold", { id: dis, external: true });
+  await api("promote", { id: dis, days: 1, design: false });
+  await login(a);
+  const held = {
+    id: dis,
+    target: (await api("read")).ads.find((d) => d.post === dis).id,
+  };
+  await api("issue_invoice", held);
+  await login(s);
+  await api("claim_payment", {
+    ...held,
+    due_at: (await api("read")).ads.find((d) => d.id === held.target).due_at,
+  });
+  await api("sold", { id: dis, code: newCode, revision: 0 });
+  await assert.rejects(api("sold", { id: dis, external: true }), /berubah/);
+  const outside = { id: dis, external: true, revision: 1 };
+  await api("sold", outside);
+  await assert.rejects(api("sold", outside), /berubah/);
+  assert.equal((await api("read")).posts.find((p) => p.id === dis).stock, 1);
+  await api("sold", { ...outside, revision: 2 });
+  const review = { ...held, note: "Pemeriksaan mutasi selesai" };
+  await assert.rejects(api("review_stopped", review));
+  await login(a);
+  const stopped = (await api("read")).ads.find((d) => d.id === held.target);
+  assert.equal(stopped.state, "stopped");
+  assert.ok(stopped.claimed_at && stopped.bank && !stopped.reviewed_at);
+  await assert.rejects(api("review_stopped", { ...held, note: " " }));
+  await api("review_stopped", review);
+  await assert.rejects(api("review_stopped", review));
+  await login(s);
+  const closed = (await api("read")).ads.find((d) => d.id === held.target);
+  assert.ok(closed.reviewed_at && !closed.paid_at && !closed.bank);
+  assert.equal(closed.note, review.note);
   await login(b);
   const disputed = (await api("read")).sales.find((row) => row.post === dis);
   await api("deny", { invite: disputed.invite });

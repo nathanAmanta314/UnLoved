@@ -4,7 +4,7 @@
 
 UnLoved adalah tempat jual beli barang preloved untuk warga Kabupaten Banyumas. Temukan barang berdasarkan kecamatan, cek kondisi dan ulasan penjual, lalu lanjutkan percakapan di WhatsApp. Pembeli dan penjual menyepakati serah terima dan pembayaran secara langsung.
 
-**Versi 2.6** menggunakan Next.js, React, TypeScript, Tailwind CSS, serta Supabase untuk autentikasi, PostgreSQL dan penyimpanan foto.
+Aplikasi menggunakan Next.js, React, TypeScript, Tailwind CSS, serta Supabase untuk autentikasi, PostgreSQL dan penyimpanan foto.
 
 - Pengunjung dapat menjelajah, memfilter, dan menyimpan favorit di browser.
 - Anggota masuk lewat Google untuk memasang iklan, mencari barang, atau menghubungi penjual.
@@ -35,6 +35,9 @@ Untuk proyek Supabase kosong, jalankan berkas berikut sekali dan secara beruruta
 4. [004_workflows.sql](supabase/004_workflows.sql)
 5. [20261226005619_marketplace_receipts.sql](supabase/migrations/20261226005619_marketplace_receipts.sql)
 6. [20261227015050_marketplace_guards.sql](supabase/migrations/20261227015050_marketplace_guards.sql)
+7. [20261228112916_marketplace_consistency.sql](supabase/migrations/20261228112916_marketplace_consistency.sql)
+
+**Perhatian saat memperbarui instalasi lama.** Uji migrasi terakhir dan antarmuka baru sebagai satu paket di staging. Kontrak RPC kini mewajibkan `revision` untuk perubahan harga, edit dan penjualan, `previous_invite` untuk koreksi, `due_at` untuk laporan transfer serta `enabled` untuk mengikuti dan memblokir. Muat ulang tab lama. Jika permintaan ditolak, periksa status terbaru sebelum mencoba kembali. Lihat [pemeriksaan tampilan dan akses](#pemeriksaan-tampilan-dan-akses) untuk cakupan pengujian lokal.
 
 Migrasi menyiapkan skema `unloved`, RPC `public.unloved_v2` dan bucket `unloved-v2`. Akun pengguna, iklan dan data transaksi dari instalasi lain tidak ikut disalin. Setelah login pertama, pengelola database dapat memberikan peran `owner` pada akun sendiri di `unloved.members` setelah mencocokkan UUID dengan Supabase Auth.
 
@@ -65,6 +68,19 @@ Buka [panduan aktivasi lokal](http://127.0.0.1:3000/aktivasi-google) untuk menya
 5. Uji akun Owner dan periksa hak akses Admin. Login email sudah dihapus dari antarmuka. Pengaturan penyedia di Supabase tetap terpisah. Setelah akses Google untuk Owner berhasil, nonaktifkan metode masuk lain di Supabase jika tidak digunakan aplikasi lain pada proyek yang sama.
 
 [Panduan Google Supabase](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+
+## Pemeriksaan tampilan dan akses
+
+Gunakan Node.js 24, dependensi dari `npm ci` dan server lokal di `http://127.0.0.1:3000`. Gunakan proyek Supabase pengujian terpisah untuk data yang dibaca server. Untuk alamat kanonis dan sitemap, gunakan `NEXT_PUBLIC_SITE_URL` berupa URL lengkap tanpa path saat build atau biarkan aplikasi memakai `VERCEL_PROJECT_PRODUCTION_URL` bila tersedia.
+
+```powershell
+node scripts/audit-ui.mjs
+$env:AUDIT_UI = "1"
+npm.cmd run test:browser
+node scripts/auth-check.mjs
+```
+
+Skrip pertama memeriksa katalog publik dan menyimpan tangkapan layar serta JSON di `.audit-ui/` yang diabaikan Git. Isi katalog menentukan ketersediaan layar detail. Skrip kedua memeriksa alur akun dengan PGlite dan respons peramban tiruan. Mode `AUDIT_UI` menambah lebar layar dan pemeriksaan axe-core dari dependensi pengembangan yang terkunci. Skrip terakhir menyimulasikan penyedia OAuth.
 
 ## Uji penerimaan
 

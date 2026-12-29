@@ -1,4 +1,4 @@
-# Panduan UnLoved 2.6
+# Panduan UnLoved
 
 [Buka katalog lokal](http://127.0.0.1:3000/#home) · [Masuk](http://127.0.0.1:3000/#login) · [Cara kerja](http://127.0.0.1:3000/#panduan)
 
@@ -21,6 +21,13 @@ Pilih **Lanjutkan dengan Google** untuk masuk atau membuat akun. Akun yang sama 
 3. Masuk sebagai penjual yang memasang barang tersebut di jendela kedua. Buka **Iklan saya → Tandai terjual**. Masukkan kode dari pembeli dan jumlah yang diserahkan. Gunakan iklan khusus pengujian karena penyimpanan benar-benar mengurangi stok.
 4. Setelah pencatatan, buka akun pembeli di **Transaksi → Pembelian** atau pakai tautan yang disalin penjual. Konfirmasi penerimaan jika sudah selesai. Ulasan bersifat opsional. Pilih **Saya tidak membeli** untuk menyampaikan sanggahan atas undangan yang keliru.
 5. Jika menggunakan akun Owner, buka [Moderasi](http://127.0.0.1:3000/#admin/moderasi), [Laporan](http://127.0.0.1:3000/#admin/laporan), atau [Transaksi](http://127.0.0.1:3000/#admin/transaksi). Pengelola yang terlibat dalam suatu kasus harus menyerahkannya ke pengelola lain.
+
+## Katalog dan stok
+
+- Contoh iklan ditampilkan terpisah dan tidak bisa dihubungi. Gunakan iklan milik akun uji untuk mencoba chat.
+- Saat menyimpan iklan, pilih kategori dan kondisi secara eksplisit. Draf teks disimpan di perangkat ini. Hindari menyimpan data sensitif di perangkat bersama.
+- Jika ada pesan bahwa stok, harga, atau undangan berubah, muat ulang dan periksa riwayat sebelum mengulang tindakan. Transaksi di luar aplikasi tetap mengurangi stok.
+- Penggantian nomor mengharuskan verifikasi ulang dan dapat menghentikan promosi. Periksa pengajuan serta laporan transfer yang masih berjalan lebih dulu.
 
 ## Kode dan status
 
@@ -58,6 +65,14 @@ Enam kesalahan kode transaksi dalam sepuluh menit memicu jeda. Chat dibatasi tig
 2. Penjual mengajukan promosi di **Iklan saya**. Admin memeriksa materi dan menerbitkan tagihan ketika slot tersedia. Satu slot ditahan selama satu jam. Penjual hanya boleh mengikuti instruksi di tagihan aktif.
 3. Setelah transfer, penjual menekan **Saya sudah transfer**. Jika terlewat, hubungi admin untuk rekonsiliasi sebelum membayar lagi. Slot tetap ditahan selama laporan transfer menunggu pemeriksaan.
 4. Admin memeriksa dana masuk langsung pada mutasi rekening, mencocokkan kode promosi, pengirim, dan total. Masukkan nominal serta referensi transaksi dari bank. Sistem menolak nominal yang berbeda atau referensi yang telah digunakan. Hanya terbitkan banner setelah dana dan materi sesuai. Penyelesaian transfer yang terlambat dan pengembalian dana ditangani manual.
+
+Jika tagihan berubah, muat ulang dan cocokkan kembali detailnya. Bila sudah mengirim uang, jangan mentransfer lagi. Hubungi admin dengan kode promosi.
+
+**Laporan transfer saat promosi terhenti**
+
+- Bila promosi terhenti setelah penjual melaporkan transfer dan sebelum pembayaran dikonfirmasi, admin menerima pemberitahuan. Cari **Transfer perlu diperiksa** di **Admin → Promosi**. Pengelola lain harus menangani promosi miliknya sendiri.
+- Cocokkan nominal, waktu, dan tujuan dengan mutasi bank. Selesaikan tindak lanjut secara langsung. Tulis hasil yang boleh dibaca penjual tanpa nomor rekening, data pribadi, atau bukti transfer di kolom catatan. Simpan setelah pemeriksaan selesai.
+- Penjual melihat catatan di **Iklan saya**. Menutup pemeriksaan tidak membuat banner tayang, mencatat pendapatan atau mengembalikan dana otomatis. Jika promosi sudah dibayar dan pernah tayang, periksa riwayat pembayaran secara terpisah.
 
 ## Pemeriksaan akses Supabase
 

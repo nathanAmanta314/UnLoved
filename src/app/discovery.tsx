@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isExample } from "@/lib/catalog";
 import {
   ArrowDown,
   ArrowUpRight,
@@ -20,7 +21,7 @@ import {
   MessageCircle,
   Handshake,
   Search,
-  ChevronRight,
+  ChevronDown,
   ShieldCheck,
   Share2,
   type LucideIcon,
@@ -59,21 +60,36 @@ export function Categories({
   choose: (v: string) => void;
 }) {
   const strip = useRef<HTMLElement>(null);
+  const [expanded, expand] = useState(false);
+  useEffect(() => {
+    const nav = strip.current;
+    const active = nav?.querySelector<HTMLButtonElement>(
+      '[aria-pressed="true"]',
+    );
+    if (nav && active && !expanded && nav.scrollWidth > nav.clientWidth) {
+      nav.scrollLeft =
+        active.offsetLeft -
+        nav.offsetLeft -
+        (nav.clientWidth - active.offsetWidth) / 2;
+    }
+  }, [cat, expanded]);
   return (
     <div className="category-wrap" id="catalog-start">
-      <nav ref={strip} className="categories" aria-label="Kategori">
+      <nav
+        id="category-list"
+        ref={strip}
+        className={"categories" + (expanded ? " expanded" : "")}
+        aria-label="Kategori"
+      >
         {["", ...cats].map((name) => {
           const Icon = icons[name] || Shapes;
           return (
             <button
               key={name}
               aria-pressed={cat === name}
-              onClick={(e) => {
+              onClick={() => {
+                expand(false);
                 choose(name);
-                e.currentTarget.scrollIntoView({
-                  block: "nearest",
-                  inline: "center",
-                });
               }}
             >
               <span>
@@ -86,26 +102,24 @@ export function Categories({
       </nav>
       <button
         className="scroll-categories"
-        aria-label="Geser kategori"
-        onClick={() => {
-          const nav = strip.current;
-          if (nav)
-            nav.scrollTo({
-              left:
-                nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 2
-                  ? 0
-                  : nav.scrollLeft + nav.clientWidth * 0.72,
-              behavior: "smooth",
-            });
-        }}
+        aria-label={expanded ? "Ringkas kategori" : "Lihat semua kategori"}
+        aria-expanded={expanded}
+        aria-controls="category-list"
+        onClick={() => expand(!expanded)}
       >
-        <ChevronRight />
+        <ChevronDown />
       </button>
     </div>
   );
 }
 
-export function Hero({ rows }: { rows: Post[] }) {
+export function Hero({
+  rows,
+  choose,
+}: {
+  rows: Post[];
+  choose: (category: string) => void;
+}) {
   const available = rows.filter((p) => p.photos.length);
   const named = available.filter((p) => p.title.trim().split(/\s+/).length > 1);
   const left = named[0] ?? available[0];
@@ -136,10 +150,7 @@ export function Hero({ rows }: { rows: Post[] }) {
             </svg>
           </span>
         </h1>
-        <p>
-          Temukan barang preloved di sekitarmu dan hubungi penjual langsung
-          lewat WhatsApp.
-        </p>
+        <p>Jual beli barang bekas di Banyumas lewat WhatsApp.</p>
         <div className="hero-actions">
           <button onClick={jumpToCatalog}>
             Lihat katalog <ArrowDown />
@@ -153,7 +164,21 @@ export function Hero({ rows }: { rows: Post[] }) {
         <div className="scrapbook">
           {[left, right].map(
             (p, i) =>
-              p && (
+              p &&
+              (isExample(p) ? (
+                <button
+                  type="button"
+                  key={p.id}
+                  className={"print print-" + i}
+                  aria-label={"Jelajahi kategori " + p.category}
+                  onClick={() => choose(p.category)}
+                >
+                  <img alt="" src={photo(p.photos[0])} />
+                  <span>
+                    {p.category} <ArrowUpRight />
+                  </span>
+                </button>
+              ) : (
                 <a
                   className={"print print-" + i}
                   href={"#barang/" + p.id}
@@ -163,7 +188,7 @@ export function Hero({ rows }: { rows: Post[] }) {
                   <img alt="" src={photo(p.photos[0])} />
                   <span>{rupiah(p.price)}</span>
                 </a>
-              ),
+              )),
           )}
           <img
             alt=""
@@ -281,8 +306,9 @@ export function HowItWorks({ guide = false }: { guide?: boolean }) {
           <MessageCircle />
           <h3>Ngobrol lewat WhatsApp</h3>
           <p>
-            Masuk dengan Google, lengkapi profil, lalu buka WhatsApp dari
-            halaman barang. Kamu yang mengirim pesannya.
+            Masuk dengan Google, isi kecamatan, lalu verifikasi nomor lewat
+            admin. Buka chat dari halaman barang dan periksa pesan sebelum
+            mengirimnya.
           </p>
         </div>
         <div>
@@ -299,8 +325,8 @@ export function HowItWorks({ guide = false }: { guide?: boolean }) {
           <div className="hint">
             <ShieldCheck />
             <span>
-              UnLoved tidak memproses pembayaran atau mengatur pengiriman.
-              Jangan bagikan kode OTP, PIN, atau alamat rumah di iklan.
+              Pembayaran barang dan pengiriman disepakati langsung dengan
+              penjual. Jangan bagikan kode OTP, PIN, atau alamat rumah di iklan.
             </span>
           </div>
           <h2>Pertanyaan umum</h2>

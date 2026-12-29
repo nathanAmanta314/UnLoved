@@ -242,7 +242,6 @@ fieldset {
 .hint,
 .save-row,
 .go-back,
-.item-meta,
 .seller-link,
 .thumbnails {
   display: flex;
@@ -377,33 +376,15 @@ fieldset {
   color: white;
   background: var(--brand);
 }
-.filter-panel {
-  padding: 22px;
-  margin-bottom: 26px;
-  background: var(--wash);
-  border-radius: 11px;
-}
-.filters {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
-}
-.filter-actions {
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 18px;
-  flex-wrap: wrap;
-}
-.filter-actions small {
-  margin-right: auto;
-  color: #a53108;
-}
 .active-filters {
   gap: 8px;
   margin-bottom: 20px;
   flex-wrap: wrap;
 }
 .active-filters button {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 5px 12px;
   min-height: 32px;
   background: var(--wash);
@@ -412,6 +393,12 @@ fieldset {
 }
 .active-filters button svg {
   width: 15px;
+}
+.active-filters .query-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .products {
@@ -431,7 +418,7 @@ fieldset {
 .card-photo {
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: 11px;
+  border-radius: 17px;
   position: relative;
   background: var(--wash);
 }
@@ -555,19 +542,7 @@ fieldset {
   width: 14px;
   height: 14px;
 }
-.info small i {
-  border-radius: 50%;
-  background: #b6a79d;
-  width: 3px;
-  height: 3px;
-}
 @container (max-width:222px) {
-  .info small i {
-    display: none;
-  }
-  .info .condition {
-    flex-basis: 100%;
-  }
   .info h3 {
     font-size: 14px;
   }
@@ -1017,10 +992,6 @@ body:has(.view-admin) {
   padding: 4px 0;
   border: none;
 }
-.product-view .line:first-child small {
-  color: var(--accent);
-  font-weight: 600;
-}
 .product-view h1 {
   margin-bottom: 12px;
 }
@@ -1031,18 +1002,6 @@ body:has(.view-admin) {
 }
 .product-view h3 {
   margin: 26px 0 8px;
-}
-.product-view .panel .item-meta {
-  gap: 7px;
-  color: var(--muted);
-  margin: 14px 0 24px;
-  padding-bottom: 23px;
-  border-bottom: var(--line);
-  flex-wrap: wrap;
-}
-.item-meta svg {
-  width: 17px;
-  height: 17px;
 }
 .product-view .panel .whitespace-pre-wrap {
   margin-top: 0;
@@ -1375,9 +1334,6 @@ body:has(dialog[open]) {
   margin-bottom: 24px;
 }
 @media (max-width: 930px) {
-  .filters {
-    grid-template-columns: 1fr 1fr;
-  }
   .profile-layout {
     grid-template-columns: 218px minmax(0, 1fr);
     gap: 22px;
@@ -1511,21 +1467,6 @@ body:has(dialog[open]) {
   footer small {
     font-size: 12px;
   }
-  .filter-panel {
-    padding: 14px;
-  }
-  .filters {
-    gap: 12px;
-  }
-  .filters label {
-    font-size: 13px;
-  }
-  .filters input,
-  .filters select {
-    font-size: 13px;
-    padding-left: 10px;
-    min-height: 40px;
-  }
   .view-milik fieldset > .panel > .line:first-child {
     align-items: start;
     flex-wrap: nowrap;
@@ -1626,10 +1567,6 @@ body:has(dialog[open]) {
   }
   .product-view .panel h2 {
     font-size: 23px;
-  }
-  .product-view .panel .item-meta {
-    padding-bottom: 17px;
-    margin-bottom: 15px;
   }
   .product-view h3 {
     margin-top: 20px;

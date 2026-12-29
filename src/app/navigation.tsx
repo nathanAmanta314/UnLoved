@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import Image from "next/image";
 import { useEffect, useState, useRef } from "react";
 import {
   Bell,
@@ -99,6 +100,7 @@ export function AccountLinks({
   );
 }
 type HeaderProps = Omit<AccountProps, "person"> & {
+  savedCount: number;
   searchBar: React.ReactNode;
   me: Member | null;
   brand: string;
@@ -109,7 +111,7 @@ type HeaderProps = Omit<AccountProps, "person"> & {
 export function Wordmark({ brand }: { brand: string }) {
   return (
     <>
-      <img src="/Logo-no-text.webp" width={44} height={44} alt="" />
+      <Image src="/Logo-no-text.webp" width={44} height={44} alt="" />
       <span>
         {brand === "UnLoved" ? (
           <>
@@ -127,6 +129,7 @@ export function SiteHeader({
   page,
   brand,
   reset,
+  savedCount,
   searchBar,
   go,
   login,
@@ -188,12 +191,19 @@ export function SiteHeader({
           <div className="utilities">
             <a
               href="#favorit"
-              className="icon-btn"
-              aria-label="Favorit"
+              className="icon-btn saved-link"
+              aria-label={
+                savedCount ? "Favorit, " + savedCount + " tersimpan" : "Favorit"
+              }
               title="Favorit"
               aria-current={mark("favorit")}
             >
               <Heart />
+              {savedCount > 0 && (
+                <span aria-hidden="true">
+                  {savedCount > 99 ? "99+" : savedCount}
+                </span>
+              )}
             </a>
             {me && (
               <a
@@ -313,13 +323,20 @@ export function Gallery({ item }: { item: Post }) {
   const n = item.photos.length;
   const images = item.photos;
   const current = Math.min(index, Math.max(0, n - 1));
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const swiped = useRef(false);
+  const step = (direction: number) => select((current + n + direction) % n);
+  const missing = unavailable.includes(images[current]);
+  const failed = (key: string) =>
+    setUnavailable((list) => (list.includes(key) ? list : [...list, key]));
   const controls = n > 1 && (
     <>
       <button
         className="gallery-prev"
         type="button"
         aria-label="Foto sebelumnya"
-        onClick={() => select((current + n - 1) % n)}
+        onClick={() => step(-1)}
       >
         <ChevronLeft />
       </button>
@@ -327,11 +344,11 @@ export function Gallery({ item }: { item: Post }) {
         className="gallery-next"
         type="button"
         aria-label="Foto berikutnya"
-        onClick={() => select((current + 1) % n)}
+        onClick={() => step(1)}
       >
         <ChevronRight />
       </button>
-      <span className="image-count">
+      <span className="image-count" aria-live="polite" aria-atomic="true">
         {current + 1} / {n}
       </span>
     </>
@@ -343,18 +360,70 @@ export function Gallery({ item }: { item: Post }) {
       </div>
     );
   return (
-    <div className="gallery">
+    <div
+      className="gallery"
+      role="group"
+      aria-label="Galeri foto"
+      onKeyDown={(e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          step(e.key === "ArrowRight" ? 1 : -1);
+        }
+      }}
+      onTouchStart={(e) => {
+        swiped.current = false;
+        const touch = e.touches[0];
+        start.current =
+          n > 1 && e.touches.length === 1
+            ? { x: touch.clientX, y: touch.clientY }
+            : null;
+      }}
+      onTouchCancel={() => {
+        start.current = null;
+      }}
+      onTouchEnd={(e) => {
+        if (!start.current) return;
+        const touch = e.changedTouches[0];
+        const dx = touch.clientX - start.current.x;
+        const dy = touch.clientY - start.current.y;
+        start.current = null;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          swiped.current = true;
+          step(dx < 0 ? 1 : -1);
+        }
+      }}
+      onClickCapture={(e) => {
+        if (swiped.current && e.detail > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        swiped.current = false;
+      }}
+      onPointerDown={() => {
+        swiped.current = false;
+      }}
+    >
       <div className="main-photo">
-        <button
-          className="zoom"
-          aria-label="Perbesar foto"
-          onClick={() => zoom.current?.showModal()}
-        >
-          <img alt={item.title} src={photo(images[current])} />
-          <span>
-            <Expand size={17} />
-          </span>
-        </button>
+        {missing ? (
+          <p className="photo-missing" role="status">
+            Foto ini tidak dapat dimuat.
+          </p>
+        ) : (
+          <button
+            className="zoom"
+            aria-label="Perbesar foto"
+            onClick={() => zoom.current?.showModal()}
+          >
+            <img
+              alt={item.title}
+              src={photo(images[current])}
+              onError={() => failed(images[current])}
+            />
+            <span>
+              <Expand size={17} />
+            </span>
+          </button>
+        )}
         {controls}
       </div>
       {n > 1 && (
@@ -366,7 +435,11 @@ export function Gallery({ item }: { item: Post }) {
               aria-label={"Foto " + (i + 1)}
               aria-pressed={current === i}
             >
-              <img alt="" src={photo(key)} />
+              {unavailable.includes(key) ? (
+                <span>Foto {i + 1}</span>
+              ) : (
+                <img alt="" src={photo(key)} onError={() => failed(key)} />
+              )}
             </button>
           ))}
         </div>
@@ -375,10 +448,6 @@ export function Gallery({ item }: { item: Post }) {
         ref={zoom}
         aria-label="Foto barang"
         className="lightbox"
-        onKeyDown={(e) => {
-          if (e.key === "ArrowRight") select((current + 1) % n);
-          if (e.key === "ArrowLeft") select((current + n - 1) % n);
-        }}
         onClick={(e) => {
           if (e.target === zoom.current) zoom.current.close();
         }}
@@ -390,7 +459,15 @@ export function Gallery({ item }: { item: Post }) {
         >
           <X />
         </button>
-        <img alt={item.title} src={photo(images[current])} />
+        {missing ? (
+          <p className="note">Foto ini tidak dapat dimuat.</p>
+        ) : (
+          <img
+            alt={item.title}
+            src={photo(images[current])}
+            onError={() => failed(images[current])}
+          />
+        )}
         {controls}
       </dialog>
     </div>

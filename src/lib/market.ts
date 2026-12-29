@@ -1,4 +1,8 @@
-import { createClient } from "./supabase/client";
+import { publicError } from "./public-error";
+export async function browserClient() {
+  const { createClient } = await import("./supabase/client");
+  return createClient();
+}
 export type Member = {
   id: string;
   name: string;
@@ -14,6 +18,7 @@ export type Member = {
 };
 export type Post = {
   id: string;
+  contactable?: boolean;
   seller: string;
   kind: string;
   title: string;
@@ -91,6 +96,7 @@ export type Market = {
     beneficiary?: string;
     due_at?: string;
     claimed_at?: string;
+    reviewed_at?: string;
   }[];
   flags: {
     ticket: string;
@@ -123,11 +129,13 @@ export const api = async <T = unknown>(
   op: string,
   data: Record<string, unknown> = {},
 ) => {
-  const { data: answer, error } = await createClient().rpc("unloved_v2", {
+  const { data: answer, error } = await (
+    await browserClient()
+  ).rpc("unloved_v2", {
     op,
     data,
   });
-  if (error) throw Error(error.message);
+  if (error) throw Error(publicError(error));
   if (answer?.error) throw Error(answer.error);
   return answer as T;
 };
@@ -249,8 +257,8 @@ export async function uploadFiles(id: string, files: File[]) {
       continue;
     }
     const key = id + "/" + crypto.randomUUID() + ".webp";
-    const { error } = await createClient()
-      .storage.from("unloved-v2")
+    const { error } = await (await browserClient()).storage
+      .from("unloved-v2")
       .upload(key, blob, { contentType: "image/webp" });
     if (error)
       throw Error(
